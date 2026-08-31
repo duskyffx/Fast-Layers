@@ -1,15 +1,12 @@
 function CSInterface() {}
 
 CSInterface.prototype.evalScript = function(script, callback) {
-    if (callback === null || callback === undefined) {
-        callback = function(result) {};
-    }
-    
+    callback = (typeof callback === "function") ? callback : function() {};
     if (window.__adobe_cep__) {
-
         window.__adobe_cep__.evalScript(script, callback);
     } else {
-        console.error("CEP API not found. Are you running the panel in a browser, rather than in After Effects?");
+        console.warn("CEP API is unavailable outside After Effects.");
+        window.setTimeout(function() { callback("EvalScript error: CEP API unavailable"); }, 0);
     }
 };
 

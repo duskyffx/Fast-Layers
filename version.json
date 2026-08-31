@@ -1,5 +1,5 @@
 {
-  "version": "1.0.7",
-  "message": "Fixed null reference error in some cases. Ty for reports) .",
+  "version": "1.2.0",
+  "message": "Simple source-size or composition-size choice for Precompose.",
   "url": "https://github.com/duskyffx/Fast-Layers/archive/refs/heads/main.zip"
 }

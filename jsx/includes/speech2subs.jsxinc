@@ -1,0 +1,151 @@
+var DEFAULT_FONT_COLOR = [1, 1, 1];
+var SUBTITLE_Y_PERCENT = 85;
+
+function jsonResult(object) {
+    try { return JSON.stringify(object); } catch (error) {}
+    return '{"error":"Unable to encode result"}';
+}
+
+function selectedAudioFileResult() {
+    var comp = isCompActive();
+    if (!comp) return { error: "No active composition" };
+    var selected = comp.selectedLayers;
+    if (selected.length === 0) return { error: "Select an audio or video layer in the timeline" };
+    var layer = selected[0];
+    if (!layer.source || !layer.source.file) return { error: "Selected layer has no source file" };
+    try { if (!layer.hasAudio) return { error: "Selected layer has no audio" }; } catch (audioError) {}
+    return { comp: comp, file: layer.source.file };
+}
+
+function getSelectedLayerFilePath() {
+    var result = selectedAudioFileResult();
+    if (result.error) return jsonResult({ error: result.error });
+    return jsonResult({ path: result.file.fsName });
+}
+
+function getSelectedLayerFileInfo() {
+    var result = selectedAudioFileResult();
+    if (result.error) return jsonResult({ error: result.error });
+    return jsonResult({ path: result.file.fsName, compId: result.comp.id });
+}
+
+function parseSRTTimestamp(value) {
+    var match = String(value).replace(/^\s+|\s+$/g, "").match(/(\d+):(\d+):(\d+)[,.](\d+)/);
+    if (!match) return NaN;
+    var fraction = parseInt(match[4], 10) / Math.pow(10, match[4].length);
+    return parseInt(match[1], 10) * 3600 + parseInt(match[2], 10) * 60 + parseInt(match[3], 10) + fraction;
+}
+
+function parseSRTContent(content) {
+    var normalized = String(content || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    var blocks = normalized.split(/\n[ \t]*\n/);
+    var subtitles = [];
+    for (var blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
+        var lines = blocks[blockIndex].split("\n");
+        var timeLineIndex = -1;
+        for (var lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+            if (lines[lineIndex].indexOf("-->") !== -1) {
+                timeLineIndex = lineIndex;
+                break;
+            }
+        }
+        if (timeLineIndex < 0) continue;
+        var timeParts = lines[timeLineIndex].split("-->");
+        if (timeParts.length < 2) continue;
+        var start = parseSRTTimestamp(timeParts[0]);
+        var end = parseSRTTimestamp(timeParts[1]);
+        if (isNaN(start) || isNaN(end) || end <= start) continue;
+
+        var textLines = [];
+        for (var textIndex = timeLineIndex + 1; textIndex < lines.length; textIndex++) {
+            var line = lines[textIndex].replace(/^\s+|\s+$/g, "");
+            if (line !== "") textLines.push(line);
+        }
+        if (textLines.length > 0) subtitles.push({ start: start, end: end, text: textLines.join("\r") });
+    }
+    return subtitles;
+}
+
+function createSubtitleLayers(comp, subtitles, fontName, fontSize) {
+    var compWidth = comp.width;
+    var yPosition = comp.height * (SUBTITLE_Y_PERCENT / 100);
+    var resolvedFontSize = parseInt(fontSize, 10) || 60;
+
+    for (var i = 0; i < subtitles.length; i++) {
+        var subtitle = subtitles[i];
+        var textLayer = comp.layers.addText(subtitle.text);
+        textLayer.name = "Sub " + (i + 1);
+        textLayer.startTime = subtitle.start;
+        textLayer.inPoint = subtitle.start;
+        textLayer.outPoint = subtitle.end;
+
+        var textProperty = textLayer.property("ADBE Text Properties").property("ADBE Text Document");
+        var textDocument = textProperty.value;
+        textDocument.font = fontName || "Arial";
+        textDocument.fontSize = resolvedFontSize;
+        textDocument.fillColor = DEFAULT_FONT_COLOR;
+        textDocument.applyFill = true;
+        textDocument.applyStroke = false;
+        textDocument.justification = ParagraphJustification.CENTER_JUSTIFY;
+        textProperty.setValue(textDocument);
+        transformProperty(textLayer, "ADBE Position", "Position").setValue([compWidth / 2, yPosition]);
+    }
+    return subtitles.length;
+}
+
+function createSubtitlesFromEntries(comp, subtitles, fontName, fontSize, undoName) {
+    if (!subtitles || subtitles.length === 0) return jsonResult({ error: "No subtitles found" });
+    try {
+        var count = runUndoGroup(undoName || "Speech2Subs", function () {
+            return createSubtitleLayers(comp, subtitles, fontName, fontSize);
+        });
+        return jsonResult({ success: true, count: count });
+    } catch (error) {
+        return jsonResult({ error: error.toString() });
+    }
+}
+
+function createSubtitles(jsonStr, fontName, fontSize) {
+    var comp = isCompActive();
+    if (!comp) return jsonResult({ error: "No active composition" });
+    var subtitles = parseJSONSafe(jsonStr, []);
+    return createSubtitlesFromEntries(comp, subtitles, fontName, fontSize, "Speech2Subs");
+}
+
+function readUTF8File(file) {
+    if (!file || !file.exists) return null;
+    file.encoding = "UTF-8";
+    if (!file.open("r")) return null;
+    try { return file.read(); } finally { file.close(); }
+}
+
+function importSubtitlesFromSRT(fontName, fontSize) {
+    var comp = isCompActive();
+    if (!comp) return jsonResult({ error: "No active composition" });
+    var file = File.openDialog("Select SRT", "Subtitles:*.srt");
+    if (!file) return "CANCELLED";
+    var content = readUTF8File(file);
+    if (content === null) return jsonResult({ error: "Unable to read the selected SRT file" });
+    return createSubtitlesFromEntries(comp, parseSRTContent(content), fontName, fontSize, "Import Subtitles");
+}
+
+function findCompById(compId) {
+    var id = parseInt(compId, 10);
+    if (!app.project || isNaN(id)) return null;
+    for (var i = 1; i <= app.project.numItems; i++) {
+        var item = app.project.item(i);
+        try {
+            if (item instanceof CompItem && item.id === id) return item;
+        } catch (error) {}
+    }
+    return null;
+}
+
+function importSubtitlesFromSRTPath(srtPath, fontName, fontSize, compId) {
+    var comp = findCompById(compId) || isCompActive();
+    if (!comp) return jsonResult({ error: "The original composition is no longer available" });
+    var file = new File(String(srtPath || ""));
+    var content = readUTF8File(file);
+    if (content === null) return jsonResult({ error: "Unable to read the generated SRT file" });
+    return createSubtitlesFromEntries(comp, parseSRTContent(content), fontName, fontSize, "Speech2Subs");
+}

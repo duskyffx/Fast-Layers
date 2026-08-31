@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ExtensionManifest Version="6.0" 
     ExtensionBundleId="com.daryn.fasttools" 
-    ExtensionBundleVersion="1.0.0" 
+    ExtensionBundleVersion="1.2.1" 
     ExtensionBundleName="FastTools">
 
     <ExtensionList>
-        <Extension Id="com.daryn.fasttools.panel" Version="1.0.0"/>
+        <Extension Id="com.daryn.fasttools.panel" Version="1.2.1"/>
     </ExtensionList>
 
     <ExecutionEnvironment>
@@ -28,6 +28,7 @@
                     <ScriptPath>./jsx/host.jsx</ScriptPath>
                     <CEFCommandLine>
                         <Parameter>--allow-file-access-from-files</Parameter>
+                        <Parameter>--enable-nodejs</Parameter>
                         <Parameter>--mixed-context</Parameter>
                     </CEFCommandLine>
                 </Resources>
@@ -39,12 +40,12 @@
                     <Menu>Fast Tools</Menu>
                     <Geometry>
                         <Size>
-                            <Height>400</Height>
-                            <Width>250</Width>
+                            <Height>360</Height>
+                            <Width>320</Width>
                         </Size>
                         <MinSize>
-                            <Height>200</Height>
-                            <Width>150</Width>
+                            <Height>220</Height>
+                            <Width>300</Width>
                         </MinSize>
                     </Geometry>
                 </UI>

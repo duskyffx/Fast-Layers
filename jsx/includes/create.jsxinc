@@ -1,227 +1,234 @@
-function createNull(parentFlag, optsJSON) {
-    var keysP = false, keysS = false, keysR = false, mt = false;
-    if (optsJSON) {
-        try {
-            var m;
-            m = optsJSON.match(/"keysP"\s*:\s*(true|false)/);      if (m) keysP = (m[1] === "true");
-            m = optsJSON.match(/"keysS"\s*:\s*(true|false)/);      if (m) keysS = (m[1] === "true");
-            m = optsJSON.match(/"keysR"\s*:\s*(true|false)/);      if (m) keysR = (m[1] === "true");
-            m = optsJSON.match(/"motionTile"\s*:\s*(true|false)/); if (m) mt    = (m[1] === "true");
-        } catch(e) {}
+function resetNullTransform(layer) {
+    try {
+        transformProperty(layer, "ADBE Anchor Point", "Anchor Point").setValue(layer.threeDLayer ? [0, 0, 0] : [0, 0]);
+    } catch (anchorError) {}
+    try {
+        transformProperty(layer, "ADBE Scale", "Scale").setValue(layer.threeDLayer ? [100, 100, 100] : [100, 100]);
+    } catch (scaleError) {}
+    try { transformProperty(layer, "ADBE Rotate Z", "Rotation").setValue(0); } catch (rotationError) {}
+    try { transformProperty(layer, "ADBE Rotate X", "X Rotation").setValue(0); } catch (xRotationError) {}
+    try { transformProperty(layer, "ADBE Rotate Y", "Y Rotation").setValue(0); } catch (yRotationError) {}
+    try { transformProperty(layer, "ADBE Orientation", "Orientation").setValue([0, 0, 0]); } catch (orientationError) {}
+    try { transformProperty(layer, "ADBE Opacity", "Opacity").setValue(100); } catch (opacityError) {}
+}
+
+function rootLayerOf(layer) {
+    var root = layer;
+    try { while (root.parent !== null) root = root.parent; } catch (error) {}
+    return root;
+}
+
+function pushUniqueLayer(layers, layer, seen) {
+    var key = layerSourceToken(layer);
+    if (seen[key]) return;
+    seen[key] = true;
+    layers.push(layer);
+}
+
+function addNullStartKeys(layer, options) {
+    var time = layer.inPoint;
+    var position = transformProperty(layer, "ADBE Position", "Position");
+    if (options.keysPosSep && position) {
+        try { position.dimensionsSeparated = true; } catch (separateError) {}
     }
 
+    if (options.keysP) {
+        var separated = false;
+        try { separated = !!position.dimensionsSeparated; } catch (readError) {}
+        if (separated) {
+            var axes = [
+                transformProperty(layer, "ADBE Position_0", "X Position"),
+                transformProperty(layer, "ADBE Position_1", "Y Position")
+            ];
+            if (layer.threeDLayer) axes.push(transformProperty(layer, "ADBE Position_2", "Z Position"));
+            for (var axis = 0; axis < axes.length; axis++) {
+                try { if (axes[axis]) axes[axis].addKey(time); } catch (axisError) {}
+            }
+        } else {
+            try { if (position) position.addKey(time); } catch (positionError) {}
+        }
+    }
+
+    if (options.keysR) {
+        if (layer.threeDLayer) {
+            var rotations = [
+                transformProperty(layer, "ADBE Rotate X", "X Rotation"),
+                transformProperty(layer, "ADBE Rotate Y", "Y Rotation"),
+                transformProperty(layer, "ADBE Rotate Z", "Z Rotation")
+            ];
+            for (var rotation = 0; rotation < rotations.length; rotation++) {
+                try { if (rotations[rotation]) rotations[rotation].addKey(time); } catch (rotationError) {}
+            }
+        } else {
+            try {
+                var rotationZ = transformProperty(layer, "ADBE Rotate Z", "Rotation");
+                if (rotationZ) rotationZ.addKey(time);
+            } catch (rotation2DError) {}
+        }
+    }
+
+    if (options.keysS) {
+        try {
+            var scale = transformProperty(layer, "ADBE Scale", "Scale");
+            if (scale) scale.addKey(time);
+        } catch (scaleError) {}
+    }
+}
+
+function applyMotionTile(layer, size) {
+    if (!layer.hasVideo || layer.nullLayer) return;
+    var effects = layer.property("ADBE Effect Parade");
+    if (!effects) return;
+    var tile = null;
+    for (var i = 1; i <= effects.numProperties; i++) {
+        try {
+            if (effects.property(i).matchName === "ADBE Tile") {
+                tile = effects.property(i);
+                break;
+            }
+        } catch (scanError) {}
+    }
+    if (!tile) tile = effects.addProperty("ADBE Tile");
+    if (!tile) return;
+    tile.property("ADBE Tile-0004").setValue(size);
+    tile.property("ADBE Tile-0005").setValue(size);
+    tile.property("ADBE Tile-0006").setValue(1);
+}
+
+function createNull(parentFlag, optionsJSON) {
     var comp = isCompActive();
     if (!comp) return alert("Please click on the timeline first!");
 
-    var sel = comp.selectedLayers;
+    var options = parseJSONSafe(optionsJSON, {}) || {};
+    options.keysP = !!options.keysP;
+    options.keysPosSep = !!options.keysPosSep;
+    options.keysS = !!options.keysS;
+    options.keysR = !!options.keysR;
+    options.motionTile = !!options.motionTile;
+    options.mtSize = parseFloat(options.mtSize);
+    if (!(options.mtSize > 0)) options.mtSize = 200;
 
-    app.beginUndoGroup("Create Null");
-
-    function tr(layer, propName) {
-        try { return layer.property("Transform").property(propName); }
-        catch(e) {
-            try { return layer.property(propName); }
-            catch(e2) { return null; }
-        }
-    }
-
-    function resetNullTransform(n) {
-        try {
-            if (n.threeDLayer) {
-                tr(n, "Anchor Point").setValue([0, 0, 0]);
-                tr(n, "Scale").setValue([100, 100, 100]);
-            } else {
-                tr(n, "Anchor Point").setValue([0, 0]);
-                tr(n, "Scale").setValue([100, 100]);
-            }
-        } catch(e) {}
-        try { tr(n, "Rotation").setValue(0); } catch(e) {}
-        try { tr(n, "X Rotation").setValue(0); } catch(e) {}
-        try { tr(n, "Y Rotation").setValue(0); } catch(e) {}
-        try { tr(n, "Z Rotation").setValue(0); } catch(e) {}
-        try { tr(n, "Orientation").setValue([0, 0, 0]); } catch(e) {}
-        try { tr(n, "Opacity").setValue(100); } catch(e) {}
-    }
-
-    function getRoot(layer) {
-        var root = layer;
-        while (root.parent !== null) root = root.parent;
-        return root;
-    }
-
-    function alreadyHasRoot(arr, layer) {
-        for (var i = 0; i < arr.length; i++) {
-            if (arr[i] === layer) return true;
-        }
-        return false;
-    }
-
+    var selected = copyLayerArray(comp.selectedLayers);
     var created = [];
+    var locked = {};
 
-    if (sel.length === 0) {
-        var n0 = comp.layers.addNull(comp.duration);
-        n0.name = "Null";
-        resetNullTransform(n0);
-        try { tr(n0, "Position").setValue([comp.width/2, comp.height/2]); } catch(e) {}
-        created.push(n0);
-    } else {
-        var roots = [];
-        for (var i = 0; i < sel.length; i++) {
-            var root = getRoot(sel[i]);
-            if (!alreadyHasRoot(roots, root)) roots.push(root);
-        }
-
-        for (var r = 0; r < roots.length; r++) {
-            var rootLayer = roots[r];
-            var rootPosition = null;
-            try {
-                rootPosition = tr(rootLayer, "Position").value;
-                if (rootLayer.threeDLayer && rootPosition.length === 2) {
-                    rootPosition = [rootPosition[0], rootPosition[1], 0];
-                }
-            } catch(e) {
-                rootPosition = rootLayer.threeDLayer
-                    ? [comp.width/2, comp.height/2, 0]
-                    : [comp.width/2, comp.height/2];
-            }
-
-            var rootOldParent = rootLayer.parent;
-            var nullLayer = comp.layers.addNull(comp.duration);
-            nullLayer.name = "Null";
-
-            try { nullLayer.threeDLayer = rootLayer.threeDLayer; } catch(e) {}
-
-            resetNullTransform(nullLayer);
-
-            try { nullLayer.inPoint  = rootLayer.inPoint;  } catch(e) {}
-            try { nullLayer.outPoint = rootLayer.outPoint; } catch(e) {}
-
-            var compCenter = nullLayer.threeDLayer
-                ? [comp.width/2, comp.height/2, 0]
-                : [comp.width/2, comp.height/2];
-            try { tr(nullLayer, "Position").setValue(compCenter); } catch(e) {}
-
-            if (parentFlag) {
-                try { rootLayer.parent = nullLayer; } catch(e) {}
-
-                try {
-                    if (rootOldParent === null) {
-                        // Простой случай: root без parent — точное вычисление
-                        var newLocal;
-                        if (rootLayer.threeDLayer) {
-                            newLocal = [
-                                rootPosition[0] - compCenter[0],
-                                rootPosition[1] - compCenter[1],
-                                (rootPosition[2] || 0) - (compCenter[2] || 0)
-                            ];
-                        } else {
-                            newLocal = [
-                                rootPosition[0] - compCenter[0],
-                                rootPosition[1] - compCenter[1]
-                            ];
-                        }
-                        tr(rootLayer, "Position").setValue(newLocal);
-                    } else {
-                        // Сложный случай: у root есть parent — нельзя точно
-                        // вычислить мировую позицию без expression toWorld.
-                        // Используем setParentWithJump чтобы AE сделал расчёт сам.
-                        rootLayer.parent = rootOldParent;        // временно вернули
-                        rootLayer.setParentWithJump(nullLayer);  // и с jump-ом
-                    }
-                } catch(e) {}
-            }
-
-            try { nullLayer.moveBefore(rootLayer); } catch(e) {}
-
-            created.push(nullLayer);
-        }
-    }
-
-    for (var k = 0; k < created.length; k++) {
-        var nl = created[k];
-        if (!(keysP || keysS || keysR)) break;
-        var t = nl.inPoint;
-
-        if (keysP) {
-            var sepDim = false;
-            try { sepDim = tr(nl, "Position").dimensionsSeparated; } catch(e) {}
-            if (sepDim) {
-                var axes = ["X Position", "Y Position"];
-                if (nl.threeDLayer) axes.push("Z Position");
-                for (var ax = 0; ax < axes.length; ax++) {
-                    try { tr(nl, axes[ax]).addKey(t); } catch(e) {}
-                }
+    try {
+        runUndoGroup("Create Null", function () {
+            if (selected.length === 0) {
+                var emptyNull = comp.layers.addNull(comp.duration);
+                emptyNull.name = "Null";
+                resetNullTransform(emptyNull);
+                try { transformProperty(emptyNull, "ADBE Position", "Position").setValue([comp.width / 2, comp.height / 2]); } catch (positionError) {}
+                created.push(emptyNull);
             } else {
-                try { tr(nl, "Position").addKey(t); } catch(e) {}
-            }
-        }
-        if (keysR) {
-            if (nl.threeDLayer) {
-                var rotProps = ["X Rotation", "Y Rotation", "Z Rotation"];
-                for (var rr = 0; rr < rotProps.length; rr++) {
-                    try { tr(nl, rotProps[rr]).addKey(t); } catch(e) {}
+                var roots = [];
+                var seenRoots = {};
+                for (var selectedIndex = 0; selectedIndex < selected.length; selectedIndex++) {
+                    pushUniqueLayer(roots, rootLayerOf(selected[selectedIndex]), seenRoots);
                 }
-            } else {
-                try { tr(nl, "Rotation").addKey(t); } catch(e) {}
-            }
-        }
-        if (keysS) {
-            try { tr(nl, "Scale").addKey(t); } catch(e) {}
-        }
-    }
 
-    if (mt && sel.length > 0) {
-        for (var mtI = 0; mtI < sel.length; mtI++) {
-            var tgt = sel[mtI];
-            if (!tgt.hasVideo || tgt.nullLayer) continue;
-            try {
-                var fx = tgt.property("ADBE Effect Parade");
-                if (!fx) continue;
-                var has = false;
-                for (var e2 = 1; e2 <= fx.numProperties; e2++) {
+                for (var rootIndex = 0; rootIndex < roots.length; rootIndex++) {
+                    var rootLayer = roots[rootIndex];
+                    var rootPosition;
                     try {
-                        if (fx.property(e2).matchName === "ADBE Tile") { has = true; break; }
-                    } catch(ex) {}
-                }
-                if (!has) fx.addProperty("ADBE Tile");
-            } catch(e) {}
-        }
-    }
+                        rootPosition = transformProperty(rootLayer, "ADBE Position", "Position").value;
+                        if (rootLayer.threeDLayer && rootPosition.length === 2) rootPosition = [rootPosition[0], rootPosition[1], 0];
+                    } catch (readPositionError) {
+                        rootPosition = rootLayer.threeDLayer ? [comp.width / 2, comp.height / 2, 0] : [comp.width / 2, comp.height / 2];
+                    }
 
-    selectOnlyCreated(comp, created);
-    app.endUndoGroup();
+                    var oldParent = rootLayer.parent;
+                    var nullLayer = comp.layers.addNull(comp.duration);
+                    nullLayer.name = "Null";
+                    try { nullLayer.threeDLayer = rootLayer.threeDLayer; } catch (dimensionError) {}
+                    resetNullTransform(nullLayer);
+                    try { nullLayer.inPoint = rootLayer.inPoint; } catch (inPointError) {}
+                    try { nullLayer.outPoint = rootLayer.outPoint; } catch (outPointError) {}
+
+                    var center = nullLayer.threeDLayer ? [comp.width / 2, comp.height / 2, 0] : [comp.width / 2, comp.height / 2];
+                    try { transformProperty(nullLayer, "ADBE Position", "Position").setValue(center); } catch (centerError) {}
+
+                    if (parentFlag) {
+                        if (isLayerLocked(rootLayer)) {
+                            markLockedLayer(locked, rootLayer);
+                        } else {
+                            try {
+                                rootLayer.parent = nullLayer;
+                                if (oldParent === null) {
+                                    var localPosition = rootLayer.threeDLayer ? [
+                                        rootPosition[0] - center[0], rootPosition[1] - center[1],
+                                        (rootPosition[2] || 0) - (center[2] || 0)
+                                    ] : [rootPosition[0] - center[0], rootPosition[1] - center[1]];
+                                    transformProperty(rootLayer, "ADBE Position", "Position").setValue(localPosition);
+                                } else {
+                                    rootLayer.parent = oldParent;
+                                    rootLayer.setParentWithJump(nullLayer);
+                                }
+                            } catch (parentError) {
+                                $.writeln("createNull parenting error on '" + rootLayer.name + "': " + parentError.toString());
+                            }
+                        }
+                    }
+
+                    try { nullLayer.moveBefore(rootLayer); } catch (moveError) {}
+                    created.push(nullLayer);
+                }
+            }
+
+            for (var createdIndex = 0; createdIndex < created.length; createdIndex++) {
+                addNullStartKeys(created[createdIndex], options);
+            }
+
+            if (options.motionTile) {
+                for (var tileIndex = 0; tileIndex < selected.length; tileIndex++) {
+                    if (isLayerLocked(selected[tileIndex])) {
+                        markLockedLayer(locked, selected[tileIndex]);
+                        continue;
+                    }
+                    try { applyMotionTile(selected[tileIndex], options.mtSize); } catch (tileError) {
+                        $.writeln("Motion Tile error on '" + selected[tileIndex].name + "': " + tileError.toString());
+                    }
+                }
+            }
+
+            selectOnlyCreated(comp, created);
+        });
+    } catch (error) {
+        alert("Create Null failed: " + error.toString());
+    }
+    alertLockedLayers(countMapEntries(locked));
 }
 
-function createSolid(hex, w, h) {
+function createSolid(hex, width, height) {
     var comp = isCompActive();
     if (!comp) return alert("Click on the timeline first!");
 
-    var color = hexToRGB(hex);
-    var sel   = comp.selectedLayers;
+    var selected = copyLayerArray(comp.selectedLayers);
     var created = [];
+    var finalWidth = (width && width > 0) ? width : comp.width;
+    var finalHeight = (height && height > 0) ? height : comp.height;
+    var color = hexToRGB(hex);
 
-    app.beginUndoGroup("Create Solid");
-
-    if (sel.length === 0) {
-        var finalW = (w && w > 0) ? w : comp.width;
-        var finalH = (h && h > 0) ? h : comp.height;
-        created.push(comp.layers.addSolid(color, "Solid", finalW, finalH, 1));
-    } else {
-        for (var i = 0; i < sel.length; i++) {
-            var target = sel[i];
-            var finalW = (w && w > 0) ? w : comp.width;
-            var finalH = (h && h > 0) ? h : comp.height;
-            var s = comp.layers.addSolid(color, "Solid", finalW, finalH, 1);
-            s.moveBefore(target);
-            s.startTime = target.startTime;
-            s.inPoint   = target.inPoint;
-            s.outPoint  = target.outPoint;
-            created.push(s);
-        }
+    try {
+        runUndoGroup("Create Solid", function () {
+            if (selected.length === 0) {
+                created.push(comp.layers.addSolid(color, "Solid", finalWidth, finalHeight, 1, comp.duration));
+            } else {
+                for (var i = 0; i < selected.length; i++) {
+                    var target = selected[i];
+                    var solid = comp.layers.addSolid(color, "Solid", finalWidth, finalHeight, 1, comp.duration);
+                    solid.moveBefore(target);
+                    solid.startTime = target.startTime;
+                    solid.inPoint = target.inPoint;
+                    solid.outPoint = target.outPoint;
+                    created.push(solid);
+                }
+            }
+            selectOnlyCreated(comp, created);
+        });
+    } catch (error) {
+        alert("Create Solid failed: " + error.toString());
     }
-
-    selectOnlyCreated(comp, created);
-    app.endUndoGroup();
 }
 
 function createAdjustment() {
@@ -236,12 +243,14 @@ function createAdjustment() {
     var created = [];
 
     if (targets.length === 0) {
+
         clearSelection(comp);
         try { app.executeCommand(2279); } catch(e) { app.endUndoGroup(); return alert("executeCommand failed: " + e); }
 
         var newSel = comp.selectedLayers;
         if (newSel.length > 0) created.push(newSel[0]);
     } else {
+
         for (var ti = 0; ti < targets.length; ti++) {
             var target = targets[ti];
 
@@ -257,7 +266,7 @@ function createAdjustment() {
             for (var s = 0; s < sel2.length; s++) {
                 if (sel2[s].adjustmentLayer && sel2[s] !== target) {
                     var adj = sel2[s];
-                    // Подгоняем тайминг под target
+
                     try { adj.inPoint  = target.inPoint;  } catch(e) {}
                     try { adj.outPoint = target.outPoint; } catch(e) {}
                     created.push(adj);
@@ -271,34 +280,60 @@ function createAdjustment() {
     app.endUndoGroup();
 }
 
+
+function cameraZoomProperty(camera) {
+    try {
+        var options = camera.property("ADBE Camera Options Group") || camera.property("Camera Options");
+        if (options) return options.property("ADBE Camera Zoom") || options.property("Zoom");
+    } catch (error) {}
+    try { return camera.property("Zoom"); } catch (fallbackError) {}
+    return null;
+}
+
 function createCamera() {
     var comp = isCompActive();
     if (!comp) return alert("Please click on the timeline first!");
 
-    var sel = comp.selectedLayers;
+    var selected = copyLayerArray(comp.selectedLayers);
     var created = [];
+    var locked = {};
+    try {
+        runUndoGroup("Create Camera", function () {
+            if (selected.length === 0) {
+                created.push(comp.layers.addCamera("CAM", [comp.width / 2, comp.height / 2]));
+                selectOnlyCreated(comp, created);
+                return;
+            }
 
-    app.beginUndoGroup("Create Camera");
-
-    if (sel.length === 0) {
-        created.push(comp.layers.addCamera("CAM", [comp.width/2, comp.height/2]));
-    } else {
-        for (var i = 0; i < sel.length; i++) {
-            var target = sel[i];
-            var camDist = 1500;
-            var c = comp.layers.addCamera("CAM_" + target.name, [comp.width/2, comp.height/2]);
-            c.inPoint  = target.inPoint;
-            c.outPoint = target.outPoint;
-            if (!target.threeDLayer) target.threeDLayer = true;
-            var tp = target.property("Position").value;
-            c.property("Position").setValue([tp[0], tp[1], tp[2] - camDist]);
-            if (c.property("Point of Interest")) c.property("Point of Interest").setValue(tp);
-            c.property("Zoom").setValue(camDist);
-            c.moveBefore(target);
-            created.push(c);
-        }
+            for (var i = 0; i < selected.length; i++) {
+                var target = selected[i];
+                if (isLayerLocked(target) && !target.threeDLayer) {
+                    markLockedLayer(locked, target);
+                    continue;
+                }
+                try {
+                    if (!target.threeDLayer) target.threeDLayer = true;
+                    var targetPosition = transformProperty(target, "ADBE Position", "Position").value;
+                    if (targetPosition.length < 3) targetPosition = [targetPosition[0], targetPosition[1], 0];
+                    var cameraDistance = 1500;
+                    var camera = comp.layers.addCamera("CAM_" + target.name, [comp.width / 2, comp.height / 2]);
+                    camera.inPoint = target.inPoint;
+                    camera.outPoint = target.outPoint;
+                    transformProperty(camera, "ADBE Position", "Position").setValue([targetPosition[0], targetPosition[1], targetPosition[2] - cameraDistance]);
+                    var pointOfInterest = transformProperty(camera, "ADBE Point of Interest", "Point of Interest");
+                    if (pointOfInterest) pointOfInterest.setValue(targetPosition);
+                    var zoom = cameraZoomProperty(camera);
+                    if (zoom) zoom.setValue(cameraDistance);
+                    camera.moveBefore(target);
+                    created.push(camera);
+                } catch (cameraError) {
+                    $.writeln("createCamera error on '" + target.name + "': " + cameraError.toString());
+                }
+            }
+            selectOnlyCreated(comp, created);
+        });
+    } catch (error) {
+        alert("Create Camera failed: " + error.toString());
     }
-
-    selectOnlyCreated(comp, created);
-    app.endUndoGroup();
+    alertLockedLayers(countMapEntries(locked));
 }

@@ -1,104 +1,188 @@
+function captureKeyframe(prop, index) {
+    var data = { value: prop.keyValue(index) };
+    try { data.inInterpolation = prop.keyInInterpolationType(index); } catch (error1) {}
+    try { data.outInterpolation = prop.keyOutInterpolationType(index); } catch (error2) {}
+    try { data.inEase = prop.keyInTemporalEase(index); } catch (error3) {}
+    try { data.outEase = prop.keyOutTemporalEase(index); } catch (error4) {}
+    try { data.temporalContinuous = prop.keyTemporalContinuous(index); } catch (error5) {}
+    try { data.temporalAutoBezier = prop.keyTemporalAutoBezier(index); } catch (error6) {}
+    try { data.inSpatialTangent = prop.keyInSpatialTangent(index); } catch (error7) {}
+    try { data.outSpatialTangent = prop.keyOutSpatialTangent(index); } catch (error8) {}
+    try { data.spatialContinuous = prop.keySpatialContinuous(index); } catch (error9) {}
+    try { data.spatialAutoBezier = prop.keySpatialAutoBezier(index); } catch (error10) {}
+    try { data.roving = prop.keyRoving(index); } catch (error11) {}
+    return data;
+}
+
+function restoreKeyframe(prop, index, data) {
+    try {
+        if (data.inInterpolation !== undefined && data.outInterpolation !== undefined) {
+            prop.setInterpolationTypeAtKey(index, data.inInterpolation, data.outInterpolation);
+        }
+    } catch (interpolationError) {}
+    try {
+        if (data.inEase && data.outEase) prop.setTemporalEaseAtKey(index, data.inEase, data.outEase);
+    } catch (easeError) {}
+    try {
+        if (data.temporalContinuous !== undefined) prop.setTemporalContinuousAtKey(index, data.temporalContinuous);
+    } catch (continuousError) {}
+    try {
+        if (data.temporalAutoBezier !== undefined) prop.setTemporalAutoBezierAtKey(index, data.temporalAutoBezier);
+    } catch (autoBezierError) {}
+    try {
+        if (data.inSpatialTangent && data.outSpatialTangent) {
+            prop.setSpatialTangentsAtKey(index, data.inSpatialTangent, data.outSpatialTangent);
+        }
+    } catch (tangentError) {}
+    try {
+        if (data.spatialContinuous !== undefined) prop.setSpatialContinuousAtKey(index, data.spatialContinuous);
+    } catch (spatialContinuousError) {}
+    try {
+        if (data.spatialAutoBezier !== undefined) prop.setSpatialAutoBezierAtKey(index, data.spatialAutoBezier);
+    } catch (spatialAutoError) {}
+    try { if (data.roving !== undefined) prop.setRovingAtKey(index, data.roving); } catch (rovingError) {}
+    try { prop.setSelectedAtKey(index, true); } catch (selectionError) {}
+}
+
 function remapKeys(step) {
     var comp = isCompActive();
-    if (!comp) return;
+    if (!comp) return alert("Select an active composition.");
+    if (!(step > 0)) step = 1;
 
-    var props = comp.selectedProperties;
-    if (!props || props.length === 0) return alert("Select properties with keys!");
+    var properties = comp.selectedProperties;
+    if (!properties || properties.length === 0) return alert("Select properties with keys!");
+    var processed = 0;
+    var locked = {};
 
-    app.beginUndoGroup("Remap Selected Keys");
+    try {
+        runUndoGroup("Remap Selected Keys", function () {
+            for (var propertyIndex = 0; propertyIndex < properties.length; propertyIndex++) {
+                var prop = properties[propertyIndex];
+                if (!(prop instanceof Property) || prop.numKeys < 2) continue;
+                if (propertyOwnerIsLocked(prop)) {
+                    var owner = propertyOwnerLayer(prop);
+                    if (owner) markLockedLayer(locked, owner);
+                    continue;
+                }
 
-    for (var p = 0; p < props.length; p++) {
-        var prop = props[p];
-        if (!(prop instanceof Property) || prop.numKeys < 2) continue;
+                var selectedKeys = prop.selectedKeys;
+                if (!selectedKeys || selectedKeys.length < 2) continue;
+                selectedKeys.sort(function (left, right) { return left - right; });
 
-        var selectedKeys = prop.selectedKeys;
-        if (!selectedKeys || selectedKeys.length === 0) continue;
+                try {
+                    var frameDuration = comp.frameDuration;
+                    var firstTime = prop.keyTime(selectedKeys[0]);
+                    var startFrame = Math.round(firstTime / frameDuration);
+                    var keyframes = [];
+                    for (var keyIndex = 0; keyIndex < selectedKeys.length; keyIndex++) {
+                        keyframes.push(captureKeyframe(prop, selectedKeys[keyIndex]));
+                    }
 
-        selectedKeys.sort(function(a, b) { return a - b; });
+                    for (var removeIndex = selectedKeys.length - 1; removeIndex >= 1; removeIndex--) {
+                        prop.removeKey(selectedKeys[removeIndex]);
+                    }
 
-        var fd = comp.frameDuration;
-        var t1 = prop.keyTime(selectedKeys[0]);
-        var startFrame = Math.round(t1 / fd);
-
-        var keysData = [];
-        for (var k = 0; k < selectedKeys.length; k++) {
-            keysData.push({ value: prop.keyValue(selectedKeys[k]) });
-        }
-
-        for (var kk = selectedKeys.length - 1; kk >= 1; kk--) {
-            prop.removeKey(selectedKeys[kk]);
-        }
-
-        for (var i = 1; i < keysData.length; i++) {
-            var newTime = (startFrame + i * step) * fd;
-            var newIdx = prop.addKey(newTime);
-            prop.setValueAtKey(newIdx, keysData[i].value);
-            prop.setInterpolationTypeAtKey(newIdx, KeyframeInterpolationType.LINEAR, KeyframeInterpolationType.LINEAR);
-        }
-
-        var firstIdx = prop.nearestKeyIndex(t1);
-        prop.setInterpolationTypeAtKey(firstIdx, KeyframeInterpolationType.LINEAR, KeyframeInterpolationType.LINEAR);
+                    var firstKeyIndex = prop.nearestKeyIndex(firstTime);
+                    restoreKeyframe(prop, firstKeyIndex, keyframes[0]);
+                    for (var addIndex = 1; addIndex < keyframes.length; addIndex++) {
+                        var newTime = (startFrame + addIndex * step) * frameDuration;
+                        var newKeyIndex = prop.addKey(newTime);
+                        prop.setValueAtKey(newKeyIndex, keyframes[addIndex].value);
+                        restoreKeyframe(prop, newKeyIndex, keyframes[addIndex]);
+                    }
+                    processed++;
+                } catch (propertyError) {
+                    $.writeln("remapKeys property error: " + propertyError.toString());
+                }
+            }
+        });
+    } catch (error) {
+        alert("Remap Keys failed: " + error.toString());
+        return;
     }
 
-    app.endUndoGroup();
+    var lockedCount = countMapEntries(locked);
+    alertLockedLayers(lockedCount);
+    if (processed === 0 && lockedCount === 0) alert("Select at least two keyframes on a property.");
 }
 
 function getMarkerSources() {
     var comp = isCompActive();
-    if (!comp) return "";
+    if (!comp) return "[]";
     var sources = [];
     for (var i = 1; i <= comp.numLayers; i++) {
         var layer = comp.layer(i);
-        if (layer.property("Marker") && layer.property("Marker").numKeys > 0) {
-            sources.push(layer.name);
-        }
+        try {
+            var markerProp = layer.property("ADBE Marker") || layer.property("Marker");
+            if (markerProp && markerProp.numKeys > 0) {
+                sources.push({ value: layerSourceToken(layer), label: layer.name });
+            }
+        } catch (error) {}
     }
-    return sources.join("|||");
+    try { return JSON.stringify(sources); } catch (jsonError) {}
+    return "[]";
+}
+
+function firstNumberGreaterThan(values, threshold) {
+    var low = 0;
+    var high = values.length;
+    while (low < high) {
+        var middle = Math.floor((low + high) / 2);
+        if (values[middle] <= threshold) low = middle + 1;
+        else high = middle;
+    }
+    return low;
 }
 
 function trimByMarkerSource(source) {
+    var comp = isCompActive();
+    if (!comp) return alert("Error: Composition is not active.");
+
+    var selected = copyLayerArray(comp.selectedLayers);
+    if (selected.length === 0) return alert("Please select layers to trim!");
+
+    var markerProp = null;
+    if (source === "comp") markerProp = comp.markerProperty;
+    else {
+        var markerLayer = findLayerByToken(comp, source);
+        if (!markerLayer) return alert("Source layer not found. Refresh marker sources.");
+        markerProp = markerLayer.property("ADBE Marker") || markerLayer.property("Marker");
+    }
+    if (!markerProp || markerProp.numKeys < 1) return alert("No markers found in the source.");
+
+    var times = [];
+    for (var markerIndex = 1; markerIndex <= markerProp.numKeys; markerIndex++) times.push(markerProp.keyTime(markerIndex));
+    times.sort(function (left, right) { return left - right; });
+    var skippedLocked = 0;
+
     try {
-        var comp = isCompActive();
-        if (!comp) return alert("Error: Composition is not active.");
-
-        var selected = comp.selectedLayers;
-        if (!selected || selected.length === 0) return alert("Please select layers to trim!");
-
-        var markerProp = null;
-        if (source === "comp") {
-            markerProp = comp.markerProperty;
-        } else {
-            var mLayer = findLayerByName(comp, source);
-            if (!mLayer) return alert("Source layer not found.");
-            markerProp = mLayer.property("Marker");
-        }
-
-        if (!markerProp || markerProp.numKeys < 1) return alert("No markers found in the source.");
-
-        var times = [];
-        for (var m = 1; m <= markerProp.numKeys; m++) times.push(markerProp.keyTime(m));
-        times.sort(function(a, b) { return a - b; });
-
-        app.beginUndoGroup("Split by Markers");
-
-        for (var i = 0; i < selected.length; i++) {
-            var layer = selected[i];
-            for (var j = 0; j < times.length; j++) {
-                var t = times[j];
-                if (t > layer.inPoint + 0.001 && t < layer.outPoint - 0.001) {
-                    var oldOut = layer.outPoint;
-                    layer.outPoint = t;
-                    var newLayer = layer.duplicate();
-                    newLayer.inPoint  = t;
-                    newLayer.outPoint = oldOut;
-                    layer = newLayer;
+        runUndoGroup("Split by Markers", function () {
+            for (var selectedIndex = 0; selectedIndex < selected.length; selectedIndex++) {
+                var layer = selected[selectedIndex];
+                if (isLayerLocked(layer)) {
+                    skippedLocked++;
+                    continue;
+                }
+                try {
+                    var originalOutPoint = layer.outPoint;
+                    var timeIndex = firstNumberGreaterThan(times, layer.inPoint + 0.001);
+                    for (; timeIndex < times.length && times[timeIndex] < originalOutPoint - 0.001; timeIndex++) {
+                        var splitTime = times[timeIndex];
+                        var oldOutPoint = layer.outPoint;
+                        layer.outPoint = splitTime;
+                        var newLayer = layer.duplicate();
+                        newLayer.inPoint = splitTime;
+                        newLayer.outPoint = oldOutPoint;
+                        layer = newLayer;
+                    }
+                } catch (layerError) {
+                    $.writeln("trimByMarkerSource error: " + layerError.toString());
                 }
             }
-        }
-
-        app.endUndoGroup();
-    } catch (err) {
-        alert("Error: " + err.toString());
-        try { app.endUndoGroup(); } catch(e2) {}
+        });
+    } catch (error) {
+        alert("Marker Split failed: " + error.toString());
+        return;
     }
+    alertLockedLayers(skippedLocked);
 }

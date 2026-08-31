@@ -1,275 +1,478 @@
-function batchPrecompose(optionsJSON) {
-    var autoNumber = false, prefix = "Precomp", startIndex = 1;
-    if (optionsJSON) {
+function sourceFrameRate(layer) {
+    var frameRate = 0;
+    try {
+        var source = layer.source;
+        if (!source) return 0;
+        if (source instanceof CompItem) return source.frameRate > 0 ? source.frameRate : 0;
         try {
-            var m;
-            m = optionsJSON.match(/"autoNumber"\s*:\s*(true|false)/);
-            if (m) autoNumber = (m[1] === "true");
-            m = optionsJSON.match(/"prefix"\s*:\s*"([^"]*)"/);
-            if (m && m[1] !== "") prefix = m[1];
-            m = optionsJSON.match(/"startIndex"\s*:\s*(\d+)/);
-            if (m) startIndex = parseInt(m[1], 10);
-        } catch(e) {}
+            if (source.mainSource && source.mainSource.nativeFrameRate > 0) frameRate = source.mainSource.nativeFrameRate;
+        } catch (nativeRateError) {}
+        if (!(frameRate > 0)) {
+            try { if (source.frameRate > 0) frameRate = source.frameRate; } catch (rateError) {}
+        }
+    } catch (sourceError) {}
+    return frameRate;
+}
+
+function findLayerUsingSource(comp, source, preferredIndex) {
+    try {
+        if (preferredIndex >= 1 && preferredIndex <= comp.numLayers && comp.layer(preferredIndex).source === source) {
+            return comp.layer(preferredIndex);
+        }
+    } catch (preferredError) {}
+    for (var i = 1; i <= comp.numLayers; i++) {
+        try { if (comp.layer(i).source === source) return comp.layer(i); } catch (scanError) {}
+    }
+    return null;
+}
+
+function layerSourceFormat(layer) {
+    try {
+        if (!layer || !layer.hasVideo || !layer.source) return null;
+        var width = Math.round(Number(layer.width));
+        var height = Math.round(Number(layer.height));
+        if (width < 1 || height < 1 || width > 30000 || height > 30000) return null;
+        var pixelAspect = 1;
+        try { if (layer.source.pixelAspect > 0) pixelAspect = layer.source.pixelAspect; } catch (pixelAspectError) {}
+        return { width: width, height: height, pixelAspect: pixelAspect };
+    } catch (error) {}
+    return null;
+}
+
+function isStaticTransformProperty(prop) {
+    try {
+        return !!prop && prop.numKeys === 0 && !prop.expressionEnabled && !prop.dimensionsSeparated;
+    } catch (error) {}
+    return false;
+}
+
+function canUseSourceSizeForLayer(layer) {
+    try {
+        if (!layer || !layer.hasVideo || !layer.source || layer.nullLayer || layer.parent !== null || layer.threeDLayer) return false;
+        try { if (layer.collapseTransformation) return false; } catch (collapseError) {}
+
+        var position = transformProperty(layer, "ADBE Position", "Position");
+        var anchor = transformProperty(layer, "ADBE Anchor Point", "Anchor Point");
+        var scale = transformProperty(layer, "ADBE Scale", "Scale");
+        var rotation = transformProperty(layer, "ADBE Rotate Z", "Rotation");
+        if (!isStaticTransformProperty(position) || !isStaticTransformProperty(anchor) ||
+            !isStaticTransformProperty(scale) || !isStaticTransformProperty(rotation)) return false;
+
+        var anchorValue = anchor.value;
+        var scaleValue = scale.value;
+        var rotationValue = Number(rotation.value);
+        var epsilon = 0.001;
+        if (Math.abs(Number(anchorValue[0]) - Number(layer.width) / 2) > epsilon ||
+            Math.abs(Number(anchorValue[1]) - Number(layer.height) / 2) > epsilon) return false;
+        if (Math.abs(Number(scaleValue[0]) - 100) > epsilon ||
+            Math.abs(Number(scaleValue[1]) - 100) > epsilon) return false;
+        return isFinite(rotationValue) && Math.abs(rotationValue) <= epsilon;
+    } catch (error) {}
+    return false;
+}
+
+function offsetPropertyValues(prop, offset) {
+    if (!prop) return false;
+    try {
+        if (prop.expressionEnabled) return false;
+        var i;
+        if (prop.numKeys > 0) {
+            for (i = 1; i <= prop.numKeys; i++) prop.setValueAtKey(i, Number(prop.keyValue(i)) + offset);
+        } else {
+            prop.setValue(Number(prop.value) + offset);
+        }
+        return true;
+    } catch (error) {}
+    return false;
+}
+
+function offsetLayerPosition(layer, offset) {
+    try {
+        var group = layer.property("ADBE Transform Group") || layer.property("Transform");
+        var position = group ? (group.property("ADBE Position") || group.property("Position")) : null;
+        if (!position) return false;
+        if (position.dimensionsSeparated && position.getSeparationFollower) {
+            var followers = [position.getSeparationFollower(0), position.getSeparationFollower(1)];
+            for (var followerIndex = 0; followerIndex < followers.length; followerIndex++) {
+                if (!followers[followerIndex] || followers[followerIndex].expressionEnabled) return false;
+            }
+            return offsetPropertyValues(followers[0], offset[0]) && offsetPropertyValues(followers[1], offset[1]);
+        }
+        if (position.expressionEnabled) return false;
+        var add = [Number(offset[0]) || 0, Number(offset[1]) || 0, 0];
+        var keyIndex;
+        if (position.numKeys > 0) {
+            for (keyIndex = 1; keyIndex <= position.numKeys; keyIndex++) {
+                var keyValue = position.keyValue(keyIndex);
+                var shiftedKey = [];
+                for (var keyDimension = 0; keyDimension < keyValue.length; keyDimension++) {
+                    shiftedKey.push(Number(keyValue[keyDimension]) + (add[keyDimension] || 0));
+                }
+                position.setValueAtKey(keyIndex, shiftedKey);
+            }
+        } else {
+            var value = position.value;
+            var shiftedValue = [];
+            for (var dimension = 0; dimension < value.length; dimension++) {
+                shiftedValue.push(Number(value[dimension]) + (add[dimension] || 0));
+            }
+            position.setValue(shiftedValue);
+        }
+        return true;
+    } catch (error) {}
+    return false;
+}
+
+function adjustPrecompToLayerSpan(innerComp, innerLayer, precompLayer, originalStartTime, spanStart, spanEnd) {
+    var start = Number(spanStart);
+    var end = Number(spanEnd);
+    var layerStart = Number(originalStartTime);
+    var duration = end - start;
+    if (!isFinite(start) || !isFinite(end) || !isFinite(layerStart) || !(duration > 0)) {
+        throw new Error("Invalid layer time span");
     }
 
-    var comp = app.project.activeItem;
-    if (!(comp instanceof CompItem)) return alert("Select the active composition!");
+    // Match AE's "Adjust composition duration to the time span of the selected layers".
+    // Shift the inner layer before shortening the comp, otherwise AE clips its out point.
+    innerLayer.startTime = layerStart - start;
+    innerLayer.inPoint = 0;
+    innerLayer.outPoint = duration;
+    innerComp.duration = duration;
+    try {
+        innerComp.workAreaStart = 0;
+        innerComp.workAreaDuration = duration;
+    } catch (workAreaError) {}
 
-    var sel = comp.selectedLayers;
-    if (!sel.length) return alert("Select layers!");
+    precompLayer.startTime = start;
+    precompLayer.inPoint = start;
+    precompLayer.outPoint = end;
+}
 
-    app.beginUndoGroup("Batch Precompose");
+function batchPrecompose(optionsJSON) {
+    var comp = isCompActive();
+    if (!comp) return alert("Select the active composition!");
 
+    var selected = copyLayerArray(comp.selectedLayers);
+    if (selected.length === 0) return alert("Select layers!");
+    var options = parseJSONSafe(optionsJSON, {}) || {};
+    var autoNumber = !!options.autoNumber;
+    var prefix = options.prefix ? String(options.prefix) : "Precomp";
+    var startIndex = parseInt(options.startIndex, 10);
+    if (isNaN(startIndex) || startIndex < 0) startIndex = 1;
+    var useLayerFps = options.useLayerFps !== false;
+    var keepSourceSize = options.keepSourceSize !== false;
     var targets = [];
-    var padding = 0;
+    var locked = {};
 
-    for (var i = 0; i < sel.length; i++) {
-        var l = sel[i];
-        var r = null;
-
-        if (l.hasVideo) {
-            try { r = l.sourceRectAtTime(comp.time, false); } catch(e) {}
+    for (var i = 0; i < selected.length; i++) {
+        var layer = selected[i];
+        if (isLayerLocked(layer)) {
+            markLockedLayer(locked, layer);
+            continue;
         }
-
-        var isNull    = l.nullLayer;
-        var hasParent = l.parent !== null;
-        var fullSize  = isNull || hasParent || !l.hasVideo;
-
-        var w = comp.width, h = comp.height, left = 0, top = 0;
-
-        if (!fullSize && l.hasVideo) {
-            if (r && r.width > 0) {
-                w = Math.ceil(r.width) + padding * 2;
-                h = Math.ceil(r.height) + padding * 2;
-                left = r.left - padding;
-                top = r.top - padding;
-            } else if (l.source) {
-                w = l.source.width;
-                h = l.source.height;
-            }
-        }
-
-        var transformData = {
-            pos:    l.hasVideo ? l.property("Position").value     : [0,0],
-            scale:  l.hasVideo ? l.property("Scale").value        : [100,100],
-            anchor: l.hasVideo ? l.property("Anchor Point").value : [0,0],
-            rot:    (l.hasVideo && l.property("Rotation")) ? l.property("Rotation").value : 0
-        };
-
+        var hasVideo = !!layer.hasVideo;
+        var position = hasVideo ? transformProperty(layer, "ADBE Position", "Position") : null;
+        var sourceFormat = (keepSourceSize && canUseSourceSizeForLayer(layer)) ? layerSourceFormat(layer) : null;
+        var positionValue = position ? position.value : [0, 0];
         targets.push({
-            id:        l.id,
-            index:     l.index,
-            order:     i + 1,           
-            name:      l.name,
-            inP:       l.inPoint,
-            outP:      l.outPoint,
-            start:     l.startTime,
-            transform: transformData,
-            parent:    l.parent,
-            isNull:    isNull,
-            hasVideo:  l.hasVideo,
-            fullSize:  fullSize,
-            w:         Math.max(1, w),
-            h:         Math.max(1, h),
-            left:      left,
-            top:       top
+            layer: layer,
+            index: layer.index,
+            name: layer.name,
+            inPoint: layer.inPoint,
+            outPoint: layer.outPoint,
+            startTime: layer.startTime,
+            position: [Number(positionValue[0]) || 0, Number(positionValue[1]) || 0],
+            hasVideo: hasVideo,
+            sourceFormat: sourceFormat,
+            frameRate: sourceFrameRate(layer),
+            width: comp.width,
+            height: comp.height,
+            pixelAspect: comp.pixelAspect
         });
     }
 
-    targets.sort(function(a, b) { return a.index - b.index; });
+    if (targets.length === 0) {
+        alertLockedLayers(countMapEntries(locked));
+        return;
+    }
 
+    targets.sort(function (left, right) { return left.index - right.index; });
     var counter = startIndex;
-    for (var ni = 0; ni < targets.length; ni++) {
-        if (autoNumber) {
-            targets[ni].pcName = prefix + " " + counter;
-            counter++;
-        } else {
-            targets[ni].pcName = targets[ni].name + "_precomp";
-        }
+    for (var nameIndex = 0; nameIndex < targets.length; nameIndex++) {
+        targets[nameIndex].precompName = autoNumber ? prefix + " " + counter++ : targets[nameIndex].name + "_precomp";
+    }
+    targets.sort(function (left, right) { return right.index - left.index; });
+    var created = [];
+    var failed = 0;
+
+    try {
+        runUndoGroup("Batch Precompose", function () {
+            for (var targetIndex = 0; targetIndex < targets.length; targetIndex++) {
+                var data = targets[targetIndex];
+                try {
+                    var currentLayer = data.layer;
+                    var innerComp = comp.layers.precompose([currentLayer.index], data.precompName, true);
+
+                    var outputWidth = data.sourceFormat ? data.sourceFormat.width : data.width;
+                    var outputHeight = data.sourceFormat ? data.sourceFormat.height : data.height;
+                    innerComp.width = Math.max(1, outputWidth);
+                    innerComp.height = Math.max(1, outputHeight);
+                    if (data.sourceFormat) {
+                        try { innerComp.pixelAspect = data.sourceFormat.pixelAspect; } catch (pixelAspectError) {}
+                    }
+                    innerComp.frameRate = (useLayerFps && data.frameRate > 0) ? data.frameRate : comp.frameRate;
+
+                    var innerLayer = innerComp.layer(1);
+                    var precompLayer = findLayerUsingSource(comp, innerComp, data.index);
+                    if (!precompLayer) throw new Error("Created precomposition layer was not found");
+
+                    adjustPrecompToLayerSpan(
+                        innerComp,
+                        innerLayer,
+                        precompLayer,
+                        data.startTime,
+                        data.inPoint,
+                        data.outPoint
+                    );
+
+                    var sourceSizeApplied = false;
+                    if (data.sourceFormat && data.hasVideo) {
+                        var sourceCenter = data.position;
+                        var offsetApplied = offsetLayerPosition(innerLayer, [
+                            outputWidth / 2 - sourceCenter[0],
+                            outputHeight / 2 - sourceCenter[1]
+                        ]);
+                        if (offsetApplied) {
+                            setSafe(transformProperty(precompLayer, "ADBE Anchor Point", "Anchor Point"), [outputWidth / 2, outputHeight / 2]);
+                            setSafe(transformProperty(precompLayer, "ADBE Position", "Position"), sourceCenter);
+                            sourceSizeApplied = true;
+                        }
+                    }
+
+                    if (data.sourceFormat && !sourceSizeApplied) {
+                        innerComp.width = Math.max(1, data.width);
+                        innerComp.height = Math.max(1, data.height);
+                        try { innerComp.pixelAspect = data.pixelAspect; } catch (restorePixelAspectError) {}
+                    }
+                    created.push(precompLayer);
+                } catch (targetError) {
+                    failed++;
+                    $.writeln("batchPrecompose error on '" + data.name + "': " + targetError.toString());
+                }
+            }
+            if (created.length > 0) selectOnlyCreated(comp, created);
+        });
+    } catch (error) {
+        alert("Batch Precompose failed: " + error.toString());
+        return;
     }
 
-    targets.sort(function(a, b) { return b.index - a.index; });
+    alertLockedLayers(countMapEntries(locked));
+    if (failed > 0) alert(failed + (failed === 1 ? " layer could not be precomposed." : " layers could not be precomposed."));
+}
 
-    for (var j = 0; j < targets.length; j++) {
-        var d = targets[j];
-
-        var layer = null;
-        for (var n = 1; n <= comp.numLayers; n++) {
-            if (comp.layer(n).id === d.id) { layer = comp.layer(n); break; }
-        }
-        if (!layer) continue;
-
+function restoreInnerSourceLayers(layerInfos) {
+    for (var i = 0; i < layerInfos.length; i++) {
+        var info = layerInfos[i];
         try {
-            var tMarker = comp.layers.addNull();
-            tMarker.moveBefore(layer);
+            if (info.sourceParent) info.sourceLayer.parent = info.sourceParent;
+            setWorldTransform(info.sourceLayer, info.transform);
+        } catch (parentError) {}
+    }
+    for (var lockIndex = 0; lockIndex < layerInfos.length; lockIndex++) {
+        try { layerInfos[lockIndex].sourceLayer.locked = layerInfos[lockIndex].wasLocked; } catch (lockError) {}
+    }
+}
 
-            var innerCompItem = comp.layers.precompose([tMarker.index, layer.index], d.pcName, true);
-            innerCompItem.layer(1).remove();
+function removeCopiedLayers(copiedLayers) {
+    for (var i = copiedLayers.length - 1; i >= 0; i--) {
+        try {
+            copiedLayers[i].layer.locked = false;
+            copiedLayers[i].layer.remove();
+        } catch (removeError) {}
+    }
+}
 
-            innerCompItem.width    = d.w;
-            innerCompItem.height   = d.h;
-            innerCompItem.duration = Math.max(d.outP - d.inP, 0.1);
+function extractOnePrecomp(comp, precompLayer) {
+    var innerComp = precompLayer.source;
+    var timeOffset = precompLayer.startTime;
+    var precompIn = precompLayer.inPoint;
+    var precompOut = precompLayer.outPoint;
+    var wasTrimmed = precompIn > precompLayer.startTime || precompOut < precompLayer.startTime + innerComp.duration;
+    var layerInfos = [];
+    var copiedLayers = [];
+    var innerIndexToNewLayer = {};
 
-            var il  = innerCompItem.layer(1);   
-            var pre = comp.layer(d.index);     
+    try {
+        for (var innerIndex = 1; innerIndex <= innerComp.numLayers; innerIndex++) {
+            var sourceLayer = innerComp.layer(innerIndex);
+            var transform = getWorldTransform(sourceLayer);
+            var parentIndex = -1;
+            var sourceParent = null;
+            var wasLocked = isLayerLocked(sourceLayer);
+            try {
+                if (wasLocked) sourceLayer.locked = false;
+                if (sourceLayer.parent) {
+                    parentIndex = sourceLayer.parent.index;
+                    sourceParent = sourceLayer.parent;
+                    sourceLayer.parent = null;
+                    setWorldTransform(sourceLayer, transform);
+                }
+            } catch (detachError) {}
 
-            il.startTime = d.start - d.inP;
-
-            if (d.hasVideo && !d.fullSize) {
-                setSafe(il.property("Anchor Point"), d.transform.anchor);
-                setSafe(il.property("Position"), [d.w/2, d.h/2]);
+            var fixups = [];
+            for (var propertyIndex = 1; propertyIndex <= sourceLayer.numProperties; propertyIndex++) {
+                collectPropertyFixups(sourceLayer.property(propertyIndex), [propertyIndex], fixups);
             }
-
-            pre.startTime = d.inP;
-
-            if (d.hasVideo) {
-                setSafe(pre.property("Anchor Point"), [d.w/2, d.h/2]);
-                setSafe(pre.property("Position"), d.transform.pos);
-            }
-
-            if (d.parent) pre.setParentWithJump(d.parent);
-
-        } catch (e) {
-            $.writeln("batchPrecompose error on '" + d.name + "': " + e.toString());
+            layerInfos.push({
+                innerIndex: innerIndex,
+                parentIndex: parentIndex,
+                sourceLayer: sourceLayer,
+                sourceParent: sourceParent,
+                transform: transform,
+                fixups: fixups,
+                markers: collectMarkers(sourceLayer),
+                innerStart: sourceLayer.startTime,
+                innerIn: sourceLayer.inPoint,
+                innerOut: sourceLayer.outPoint,
+                wasLocked: wasLocked
+            });
         }
+
+        var insertAfter = null;
+        for (var copyIndex = 1; copyIndex <= innerComp.numLayers; copyIndex++) {
+            var info = layerInfos[copyIndex - 1];
+            info.sourceLayer.copyToComp(comp);
+            var newLayer = comp.layer(1);
+            if (copyIndex === 1) newLayer.moveBefore(precompLayer);
+            else newLayer.moveAfter(insertAfter);
+            insertAfter = newLayer;
+            innerIndexToNewLayer[info.innerIndex] = newLayer;
+            copiedLayers.push({ layer: newLayer, info: info });
+        }
+    } catch (copyError) {
+        removeCopiedLayers(copiedLayers);
+        throw copyError;
+    } finally {
+        restoreInnerSourceLayers(layerInfos);
     }
 
-    app.endUndoGroup();
+    try {
+        for (var parentIndex2 = 0; parentIndex2 < copiedLayers.length; parentIndex2++) {
+            var copied = copiedLayers[parentIndex2];
+            if (copied.info.parentIndex !== -1 && innerIndexToNewLayer[copied.info.parentIndex]) {
+                copied.layer.parent = innerIndexToNewLayer[copied.info.parentIndex];
+                setWorldTransform(copied.layer, copied.info.transform);
+            }
+        }
+
+        for (var restoreIndex = 0; restoreIndex < copiedLayers.length; restoreIndex++) {
+            var copiedLayer = copiedLayers[restoreIndex].layer;
+            var copiedInfo = copiedLayers[restoreIndex].info;
+            restorePropertyFixups(copiedLayer, copiedInfo.fixups, innerIndexToNewLayer);
+            restoreMarkers(copiedLayer, copiedInfo.markers);
+            copiedLayer.startTime = copiedInfo.innerStart + timeOffset;
+            copiedLayer.inPoint = copiedInfo.innerIn + timeOffset;
+            copiedLayer.outPoint = copiedInfo.innerOut + timeOffset;
+            if (wasTrimmed) {
+                if (copiedLayer.inPoint < precompIn) copiedLayer.inPoint = precompIn;
+                if (copiedLayer.outPoint > precompOut) copiedLayer.outPoint = precompOut;
+            }
+            copiedLayer.locked = copiedInfo.wasLocked;
+        }
+        precompLayer.remove();
+    } catch (restoreError) {
+        removeCopiedLayers(copiedLayers);
+        throw restoreError;
+    }
+
+    var result = [];
+    for (var resultIndex = 0; resultIndex < copiedLayers.length; resultIndex++) result.push(copiedLayers[resultIndex].layer);
+    return result;
 }
 
 function unPrecompose() {
-    try {
-        var comp = isCompActive();
-        if (!comp) return alert("Highlight the timeline!");
+    var comp = isCompActive();
+    if (!comp) return alert("Highlight the timeline!");
+    var selected = copyLayerArray(comp.selectedLayers);
+    if (selected.length === 0) return alert("Please select precompositions!");
 
-        var sel = comp.selectedLayers;
-        if (!sel || sel.length === 0) return alert("Please select precompositions!");
-
-        var targets = [];
-        for (var i = 0; i < sel.length; i++) {
-            try { if (sel[i].source instanceof CompItem) targets.push(sel[i]); } catch(e) {}
-        }
-        if (targets.length === 0) return alert("No precompositions selected.");
-
-        targets.sort(function(a, b) { return b.index - a.index; });
-        app.beginUndoGroup("Un-precompose");
-
-        for (var t = 0; t < targets.length; t++) {
-            var precompLayer = targets[t];
-            if (!precompLayer || !(precompLayer.source instanceof CompItem)) continue;
-
-            var innerComp  = precompLayer.source;
-            var timeOffset = precompLayer.startTime;
-            var pIn  = precompLayer.inPoint;
-            var pOut = precompLayer.outPoint;
-            var wasTrimmed = (precompLayer.inPoint > precompLayer.startTime ||
-                              precompLayer.outPoint < precompLayer.startTime + innerComp.duration);
-
-            clearSelection(comp);
-            var layerInfos = [];
-
-            for (var j = 1; j <= innerComp.numLayers; j++) {
-                var il = innerComp.layer(j);
-                var worldXform = getWorldTransform(il);
-                var parentIndex = -1, sourceParent = null;
-                try {
-                    if (il.parent) {
-                        parentIndex = il.parent.index; sourceParent = il.parent;
-                        il.parent = null; setWorldTransform(il, worldXform);
-                    }
-                } catch(e) {}
-
-                var propSnap = [];
-                for (var pi = 1; pi <= il.numProperties; pi++) {
-                    try { collectPropertyValues(il.property(pi), propSnap); } catch(e) {}
-                }
-                layerInfos.push({ innerIndex: j, parentIndex: parentIndex,
-                                   sourceLayer: il, sourceParent: sourceParent,
-                                   worldXform: worldXform, propSnapshot: propSnap,
-                                   markers: collectMarkers(il),
-                                   innerStart: il.startTime, innerIn: il.inPoint, innerOut: il.outPoint });
-            }
-
-            var innerIndexToNewLayer = {}, copiedLayers = [], insertAfterLayer = null;
-
-            for (var c = 1; c <= innerComp.numLayers; c++) {
-                var srcLayer = innerComp.layer(c);
-                srcLayer.copyToComp(comp);
-                var newLayer = comp.layer(1);
-                if (c === 1) { newLayer.moveBefore(precompLayer); }
-                else         { newLayer.moveAfter(insertAfterLayer); }
-                insertAfterLayer = newLayer;
-                innerIndexToNewLayer[layerInfos[c-1].innerIndex] = newLayer;
-                copiedLayers.push({ layer: newLayer, info: layerInfos[c-1] });
-            }
-
-            for (var k = 0; k < copiedLayers.length; k++) {
-                var info = copiedLayers[k].info;
-                if (info.sourceLayer && info.sourceParent) {
-                    try { info.sourceLayer.parent = info.sourceParent; setWorldTransform(info.sourceLayer, info.worldXform); } catch(e) {}
-                }
-            }
-            for (var k2 = 0; k2 < copiedLayers.length; k2++) {
-                var cl = copiedLayers[k2].layer, ci = copiedLayers[k2].info;
-                if (ci.parentIndex !== -1) {
-                    var parentObj = innerIndexToNewLayer[ci.parentIndex];
-                    if (parentObj) {
-                        try { cl.parent = parentObj; setWorldTransform(cl, ci.worldXform); } catch(e) {}
-                    }
-                }
-            }
-
-            for (var r = 0; r < copiedLayers.length; r++) {
-                var ncl = copiedLayers[r].layer, ri = copiedLayers[r].info;
-                var cursor = [0];
-                for (var rp = 1; rp <= ncl.numProperties; rp++) {
-                    try { restorePropertyValues(ncl.property(rp), ri.propSnapshot, cursor, innerIndexToNewLayer); } catch(e) {}
-                }
-                restoreMarkers(ncl, ri.markers);
-                try { ncl.startTime = ri.innerStart + timeOffset; } catch(e) {}
-                try { ncl.inPoint   = ri.innerIn    + timeOffset; } catch(e) {}
-                try { ncl.outPoint  = ri.innerOut   + timeOffset; } catch(e) {}
-                if (wasTrimmed) {
-                    try { if (ncl.inPoint  < pIn)  ncl.inPoint  = pIn;  } catch(e) {}
-                    try { if (ncl.outPoint > pOut)  ncl.outPoint = pOut; } catch(e) {}
-                }
-                try { ncl.selected = true; } catch(e) {}
-            }
-
-            try { precompLayer.remove(); } catch(e) {}
-        }
-
-        app.endUndoGroup();
-    } catch(e) {
-        try { app.endUndoGroup(); } catch(e2) {}
-        alert("Error: " + e.toString() + "\nLine: " + e.line);
+    var targets = [];
+    var locked = {};
+    for (var i = 0; i < selected.length; i++) {
+        try {
+            if (!(selected[i].source instanceof CompItem)) continue;
+            if (isLayerLocked(selected[i])) markLockedLayer(locked, selected[i]);
+            else targets.push(selected[i]);
+        } catch (sourceError) {}
     }
+    if (targets.length === 0) {
+        alertLockedLayers(countMapEntries(locked));
+        if (countMapEntries(locked) === 0) alert("No precompositions selected.");
+        return;
+    }
+
+    targets.sort(function (left, right) { return right.index - left.index; });
+    var extracted = [];
+    var failed = 0;
+    try {
+        runUndoGroup("Un-precompose", function () {
+            clearSelection(comp);
+            for (var targetIndex = 0; targetIndex < targets.length; targetIndex++) {
+                try {
+                    var layers = extractOnePrecomp(comp, targets[targetIndex]);
+                    for (var layerIndex = 0; layerIndex < layers.length; layerIndex++) extracted.push(layers[layerIndex]);
+                } catch (extractError) {
+                    failed++;
+                    $.writeln("unPrecompose error: " + extractError.toString());
+                }
+            }
+            selectOnlyCreated(comp, extracted);
+        });
+    } catch (error) {
+        alert("Un-precompose failed: " + error.toString());
+        return;
+    }
+
+    alertLockedLayers(countMapEntries(locked));
+    if (failed > 0) alert(failed + (failed === 1 ? " precomposition could not be extracted." : " precompositions could not be extracted."));
 }
 
 function duplicateCompUnique() {
     var comp = isCompActive();
-    if (!comp) return;
+    if (!comp) return alert("Select an active composition.");
+    var selected = copyLayerArray(comp.selectedLayers);
+    if (selected.length === 0) return alert("Please select a precomposition first!");
 
-    var sel = comp.selectedLayers;
-    if (sel.length === 0) { alert("Please select a precomposition first!"); return; }
-
-    app.beginUndoGroup("Unique Duplicate");
     var processed = 0;
-
-    for (var i = 0; i < sel.length; i++) {
-        var layer = sel[i];
-        if (layer.source instanceof CompItem) {
-            var original  = layer.source;
-            var newComp   = original.duplicate();
-            newComp.name  = original.name + "_copy";
-            var dup = layer.duplicate();
-            dup.replaceSource(newComp, false);
-            layer.selected = false;
-            dup.selected = true;
-            processed++;
-        }
+    var locked = {};
+    try {
+        runUndoGroup("Unique Duplicate", function () {
+            for (var i = 0; i < selected.length; i++) {
+                var layer = selected[i];
+                if (isLayerLocked(layer)) {
+                    markLockedLayer(locked, layer);
+                    continue;
+                }
+                try {
+                    if (!(layer.source instanceof CompItem)) continue;
+                    var original = layer.source;
+                    var newComp = original.duplicate();
+                    newComp.name = original.name + "_copy";
+                    var duplicate = layer.duplicate();
+                    duplicate.replaceSource(newComp, false);
+                    layer.selected = false;
+                    duplicate.selected = true;
+                    processed++;
+                } catch (duplicateError) {
+                    $.writeln("duplicateCompUnique error: " + duplicateError.toString());
+                }
+            }
+        });
+    } catch (error) {
+        alert("Unique Duplicate failed: " + error.toString());
+        return;
     }
-
-    if (processed === 0) alert("Selected layers are not precompositions!");
-    app.endUndoGroup();
+    alertLockedLayers(countMapEntries(locked));
+    if (processed === 0 && countMapEntries(locked) === 0) alert("Selected layers are not precompositions!");
 }
