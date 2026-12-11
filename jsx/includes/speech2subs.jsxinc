@@ -1,5 +1,9 @@
 var DEFAULT_FONT_COLOR = [1, 1, 1];
+var DEFAULT_FONT_NAME = "Arial";
 var SUBTITLE_Y_PERCENT = 85;
+var SUBTITLE_FONT_HEIGHT_RATIO = 0.055;
+var MAX_TIME_REMAP_SAMPLES = 200000;
+var TIME_REMAP_COARSE_FRAMES = 4;
 
 function jsonResult(object) {
     try { return JSON.stringify(object); } catch (error) {}
@@ -14,19 +18,61 @@ function selectedAudioFileResult() {
     var layer = selected[0];
     if (!layer.source || !layer.source.file) return { error: "Selected layer has no source file" };
     try { if (!layer.hasAudio) return { error: "Selected layer has no audio" }; } catch (audioError) {}
-    return { comp: comp, file: layer.source.file };
+    return { comp: comp, layer: layer, file: layer.source.file };
 }
 
-function getSelectedLayerFilePath() {
-    var result = selectedAudioFileResult();
-    if (result.error) return jsonResult({ error: result.error });
-    return jsonResult({ path: result.file.fsName });
+var SUBTITLE_RANGE_MARGIN = 1.0;
+var SUBTITLE_RANGE_REMAP_SAMPLES = 400;
+
+function subtitleSourceRange(layer, comp) {
+    var low = Math.max(0, layer.inPoint);
+    var high = Math.min(comp.duration, layer.outPoint);
+    if (!(high - low > 0)) return null;
+    var sourceDuration = Number(layer.source.duration) || 0;
+    var first, last;
+    var remapped = false;
+    try { remapped = !!layer.timeRemapEnabled; } catch (remapError) {}
+    if (remapped) {
+        var remap = layer.property("ADBE Time Remapping");
+        first = Infinity;
+        last = -Infinity;
+        for (var i = 0; i <= SUBTITLE_RANGE_REMAP_SAMPLES; i++) {
+            var value = Number(remap.valueAtTime(low + (high - low) * i / SUBTITLE_RANGE_REMAP_SAMPLES, false));
+            if (value < first) first = value;
+            if (value > last) last = value;
+        }
+    } else {
+        var factor = Number(layer.stretch) / 100;
+        if (!isFinite(factor) || factor === 0) factor = 1;
+        var a = (low - layer.startTime) / factor;
+        var b = (high - layer.startTime) / factor;
+        first = Math.min(a, b);
+        last = Math.max(a, b);
+    }
+    var start = Math.max(0, first - SUBTITLE_RANGE_MARGIN);
+    var end = last + SUBTITLE_RANGE_MARGIN;
+    if (sourceDuration > 0) end = Math.min(sourceDuration, end);
+    if (!(end - start > 0.05)) return null;
+    var whole = start <= 0.01 && sourceDuration > 0 && end >= sourceDuration - 0.01;
+    return whole ? null : { start: start, duration: end - start };
 }
 
 function getSelectedLayerFileInfo() {
     var result = selectedAudioFileResult();
     if (result.error) return jsonResult({ error: result.error });
-    return jsonResult({ path: result.file.fsName, compId: result.comp.id });
+    var range = null;
+    try { range = subtitleSourceRange(result.layer, result.comp); } catch (rangeError) {}
+    var info = {
+        path: result.file.fsName,
+        compId: result.comp.id,
+        layerToken: layerSourceToken(result.layer),
+        layerName: result.layer.name
+    };
+    if (range) {
+        info.sourceStart = range.start;
+        info.sourceDuration = range.duration;
+    }
+    return jsonResult(info);
 }
 
 function parseSRTTimestamp(value) {
@@ -37,7 +83,7 @@ function parseSRTTimestamp(value) {
 }
 
 function parseSRTContent(content) {
-    var normalized = String(content || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    var normalized = String(content || "").replace(/^﻿/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
     var blocks = normalized.split(/\n[ \t]*\n/);
     var subtitles = [];
     for (var blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
@@ -66,50 +112,186 @@ function parseSRTContent(content) {
     return subtitles;
 }
 
-function createSubtitleLayers(comp, subtitles, fontName, fontSize) {
-    var compWidth = comp.width;
-    var yPosition = comp.height * (SUBTITLE_Y_PERCENT / 100);
-    var resolvedFontSize = parseInt(fontSize, 10) || 60;
+function clipToLayer(entries, layer, comp) {
+    var low = Math.max(0, layer.inPoint);
+    var high = Math.min(comp.duration, layer.outPoint);
+    var result = [];
+    var dropped = 0;
+    for (var i = 0; i < entries.length; i++) {
+        var start = Math.max(entries[i].start, low);
+        var end = Math.min(entries[i].end, high);
+        if (end - start > 0.0005) result.push({ start: start, end: end, text: entries[i].text });
+        else dropped++;
+    }
+    result.sort(function (left, right) { return left.start - right.start; });
+    return { entries: result, dropped: dropped };
+}
 
+function mapByStretch(entries, layer) {
+    var factor = Number(layer.stretch) / 100;
+    if (!isFinite(factor) || factor === 0) factor = 1;
+    var offset = Number(layer.startTime) || 0;
+    var mapped = [];
+    for (var i = 0; i < entries.length; i++) {
+        var a = offset + entries[i].start * factor;
+        var b = offset + entries[i].end * factor;
+        mapped.push({ start: Math.min(a, b), end: Math.max(a, b), text: entries[i].text });
+    }
+    return mapped;
+}
+
+function findEntryAt(sorted, value) {
+    var low = 0;
+    var high = sorted.length - 1;
+    var found = -1;
+    while (low <= high) {
+        var middle = Math.floor((low + high) / 2);
+        if (sorted[middle].start <= value) {
+            found = middle;
+            low = middle + 1;
+        } else {
+            high = middle - 1;
+        }
+    }
+    if (found >= 0 && value < sorted[found].end) return found;
+    return -1;
+}
+
+function boundaryBetween(boundaries, a, b) {
+    var low = Math.min(a, b), high = Math.max(a, b);
+    var left = 0, right = boundaries.length;
+    while (left < right) {
+        var middle = (left + right) >> 1;
+        if (boundaries[middle] <= low) left = middle + 1;
+        else right = middle;
+    }
+    return left < boundaries.length && boundaries[left] <= high;
+}
+
+function mapByTimeRemap(entries, layer, comp) {
+    var remap = layer.property("ADBE Time Remapping");
+    var start = Math.max(0, layer.inPoint);
+    var end = Math.min(comp.duration, layer.outPoint);
+    var step = comp.frameDuration;
+    if ((end - start) / step > MAX_TIME_REMAP_SAMPLES) step = (end - start) / MAX_TIME_REMAP_SAMPLES;
+
+    var sorted = [];
+    var boundaries = [];
+    for (var i = 0; i < entries.length; i++) {
+        sorted.push({ start: entries[i].start, end: entries[i].end, text: entries[i].text, first: null, last: null });
+        boundaries.push(entries[i].start, entries[i].end);
+    }
+    sorted.sort(function (left, right) { return left.start - right.start; });
+    boundaries.sort(function (left, right) { return left - right; });
+
+    var samples = Math.ceil((end - start) / step - 0.000001);
+    function sourceAt(sample) {
+        return Number(remap.valueAtTime(start + sample * step, false)) + 0.000001;
+    }
+    function record(sample, sourceTime) {
+        var index = findEntryAt(sorted, sourceTime);
+        if (index < 0) return index;
+        var time = start + sample * step;
+        if (sorted[index].first === null) sorted[index].first = time;
+        sorted[index].last = time;
+        return index;
+    }
+
+    if (samples > 0) {
+        var previous = 0;
+        var previousSource = sourceAt(0);
+        var previousIndex = record(0, previousSource);
+        while (previous < samples - 1) {
+            var next = Math.min(previous + TIME_REMAP_COARSE_FRAMES, samples - 1);
+            var nextSource = sourceAt(next);
+            var nextIndex = findEntryAt(sorted, nextSource);
+            if (next - previous > 1 && (nextIndex !== previousIndex || boundaryBetween(boundaries, previousSource, nextSource))) {
+                for (var fine = previous + 1; fine < next; fine++) record(fine, sourceAt(fine));
+            }
+            record(next, nextSource);
+            previous = next;
+            previousSource = nextSource;
+            previousIndex = nextIndex;
+        }
+    }
+
+    var mapped = [];
+    for (var j = 0; j < sorted.length; j++) {
+        if (sorted[j].first === null) continue;
+        mapped.push({ start: sorted[j].first, end: sorted[j].last + step, text: sorted[j].text });
+    }
+    return mapped;
+}
+
+function mapSubtitlesToLayer(comp, layer, entries) {
+    var remapped = false;
+    try { remapped = !!layer.timeRemapEnabled; } catch (error) {}
+    var mapped = remapped ? mapByTimeRemap(entries, layer, comp) : mapByStretch(entries, layer);
+    var clipped = clipToLayer(mapped, layer, comp);
+    clipped.dropped += entries.length - mapped.length;
+    return clipped;
+}
+
+function autoFontSize(comp) {
+    return Math.max(12, Math.round(comp.height * SUBTITLE_FONT_HEIGHT_RATIO));
+}
+
+function selectedTextTemplate(comp) {
+    var selected = comp.selectedLayers;
+    for (var i = 0; i < selected.length; i++) {
+        try { if (selected[i] instanceof TextLayer) return selected[i]; } catch (error) {}
+    }
+    return null;
+}
+
+function setLayerTiming(layer, start, end, animationOffset) {
+    layer.startTime = start - (animationOffset || 0);
+    layer.inPoint = start;
+    layer.outPoint = end;
+}
+
+function createAutoSubtitleLayer(comp, subtitle) {
+    var textLayer = comp.layers.addText(subtitle.text);
+    var textProperty = textLayer.property("ADBE Text Properties").property("ADBE Text Document");
+    var textDocument = textProperty.value;
+    textDocument.font = DEFAULT_FONT_NAME;
+    textDocument.fontSize = autoFontSize(comp);
+    textDocument.fillColor = DEFAULT_FONT_COLOR;
+    textDocument.applyFill = true;
+    textDocument.applyStroke = false;
+    textDocument.justification = ParagraphJustification.CENTER_JUSTIFY;
+    textProperty.setValue(textDocument);
+    transformProperty(textLayer, "ADBE Position", "Position").setValue([comp.width / 2, comp.height * (SUBTITLE_Y_PERCENT / 100)]);
+    setLayerTiming(textLayer, subtitle.start, subtitle.end, 0);
+    return textLayer;
+}
+
+function createTemplateSubtitleLayer(template, subtitle, previous) {
+    var layer = template.duplicate();
+    try { layer.locked = false; } catch (unlockError) {}
+    try { layer.enabled = true; } catch (enableError) {}
+    var textProperty = layer.property("ADBE Text Properties").property("ADBE Text Document");
+    try { if (textProperty.expressionEnabled) textProperty.expressionEnabled = false; } catch (expressionError) {}
+    while (textProperty.numKeys > 0) textProperty.removeKey(1);
+    var textDocument = textProperty.value;
+    textDocument.text = subtitle.text;
+    textProperty.setValue(textDocument);
+    setLayerTiming(layer, subtitle.start, subtitle.end, template.inPoint - template.startTime);
+    if (previous) {
+        try { layer.moveBefore(previous); } catch (moveError) {}
+    }
+    return layer;
+}
+
+function createSubtitleLayers(comp, subtitles, template, createdLayers) {
+    var previous = null;
     for (var i = 0; i < subtitles.length; i++) {
-        var subtitle = subtitles[i];
-        var textLayer = comp.layers.addText(subtitle.text);
-        textLayer.name = "Sub " + (i + 1);
-        textLayer.startTime = subtitle.start;
-        textLayer.inPoint = subtitle.start;
-        textLayer.outPoint = subtitle.end;
-
-        var textProperty = textLayer.property("ADBE Text Properties").property("ADBE Text Document");
-        var textDocument = textProperty.value;
-        textDocument.font = fontName || "Arial";
-        textDocument.fontSize = resolvedFontSize;
-        textDocument.fillColor = DEFAULT_FONT_COLOR;
-        textDocument.applyFill = true;
-        textDocument.applyStroke = false;
-        textDocument.justification = ParagraphJustification.CENTER_JUSTIFY;
-        textProperty.setValue(textDocument);
-        transformProperty(textLayer, "ADBE Position", "Position").setValue([compWidth / 2, yPosition]);
+        var layer = template ? createTemplateSubtitleLayer(template, subtitles[i], previous) : createAutoSubtitleLayer(comp, subtitles[i]);
+        createdLayers.push(layer);
+        layer.name = "Sub " + (i + 1);
+        previous = layer;
     }
     return subtitles.length;
-}
-
-function createSubtitlesFromEntries(comp, subtitles, fontName, fontSize, undoName) {
-    if (!subtitles || subtitles.length === 0) return jsonResult({ error: "No subtitles found" });
-    try {
-        var count = runUndoGroup(undoName || "Speech2Subs", function () {
-            return createSubtitleLayers(comp, subtitles, fontName, fontSize);
-        });
-        return jsonResult({ success: true, count: count });
-    } catch (error) {
-        return jsonResult({ error: error.toString() });
-    }
-}
-
-function createSubtitles(jsonStr, fontName, fontSize) {
-    var comp = isCompActive();
-    if (!comp) return jsonResult({ error: "No active composition" });
-    var subtitles = parseJSONSafe(jsonStr, []);
-    return createSubtitlesFromEntries(comp, subtitles, fontName, fontSize, "Speech2Subs");
 }
 
 function readUTF8File(file) {
@@ -119,33 +301,98 @@ function readUTF8File(file) {
     try { return file.read(); } finally { file.close(); }
 }
 
-function importSubtitlesFromSRT(fontName, fontSize) {
-    var comp = isCompActive();
-    if (!comp) return jsonResult({ error: "No active composition" });
-    var file = File.openDialog("Select SRT", "Subtitles:*.srt");
-    if (!file) return "CANCELLED";
-    var content = readUTF8File(file);
-    if (content === null) return jsonResult({ error: "Unable to read the selected SRT file" });
-    return createSubtitlesFromEntries(comp, parseSRTContent(content), fontName, fontSize, "Import Subtitles");
-}
+var MAX_WORD_TIMINGS = 100000;
 
-function findCompById(compId) {
-    var id = parseInt(compId, 10);
-    if (!app.project || isNaN(id)) return null;
-    for (var i = 1; i <= app.project.numItems; i++) {
-        var item = app.project.item(i);
-        try {
-            if (item instanceof CompItem && item.id === id) return item;
-        } catch (error) {}
+function readWordTimings(wordsPath) {
+    if (!wordsPath) return [];
+    var file = new File(String(wordsPath));
+    if (!file.exists || file.length > 16 * 1024 * 1024) return [];
+    var data = parseJSONSafe(readUTF8File(file), null);
+    if (!(data instanceof Array)) return [];
+    var words = [];
+    for (var i = 0; i < data.length && words.length < MAX_WORD_TIMINGS; i++) {
+        var word = data[i];
+        if (!word || typeof word.start !== "number" || typeof word.end !== "number" || typeof word.text !== "string") continue;
+        if (!isFinite(word.start) || !isFinite(word.end) || !word.text) continue;
+        words.push({ start: word.start, end: Math.max(word.end, word.start), text: word.text });
     }
-    return null;
+    return words;
 }
 
-function importSubtitlesFromSRTPath(srtPath, fontName, fontSize, compId) {
-    var comp = findCompById(compId) || isCompActive();
-    if (!comp) return jsonResult({ error: "The original composition is no longer available" });
-    var file = new File(String(srtPath || ""));
+function loadSubtitleDraft(srtPath, compId, layerToken, wordsPath) {
+    var comp = srtPath ? findCompById(compId) : isCompActive();
+    if (!comp) return jsonResult({ error: "The destination composition is not available" });
+    var file = srtPath ? new File(String(srtPath)) : File.openDialog("Select SRT", "Subtitles:*.srt");
+    if (!file) return "CANCELLED";
+    if (file.length > 8 * 1024 * 1024) return jsonResult({ error: "SRT exceeds the 8 MB preview limit" });
     var content = readUTF8File(file);
-    if (content === null) return jsonResult({ error: "Unable to read the generated SRT file" });
-    return createSubtitlesFromEntries(comp, parseSRTContent(content), fontName, fontSize, "Speech2Subs");
+    if (content === null) return jsonResult({ error: "Unable to read the SRT file" });
+    var entries = parseSRTContent(content);
+    if (!entries.length) return jsonResult({ error: "No subtitles found" });
+    if (entries.length > 10000) return jsonResult({ error: "Preview supports up to 10000 subtitles per file" });
+
+    var dropped = 0;
+    var mapped = false;
+    var words = [];
+    try { words = readWordTimings(wordsPath); } catch (wordsError) { words = []; }
+    if (layerToken) {
+        var layer = findLayerByToken(comp, layerToken);
+        if (!layer) return jsonResult({ error: "The source layer was removed. Start again." });
+        try {
+            var result = mapSubtitlesToLayer(comp, layer, entries);
+            entries = result.entries;
+            dropped = result.dropped;
+            mapped = true;
+            if (words.length) {
+                try { words = mapSubtitlesToLayer(comp, layer, words).entries; } catch (wordMapError) { words = []; }
+            }
+        } catch (mapError) {
+            return jsonResult({ error: "Unable to match subtitles to the layer timing: " + mapError.toString() });
+        }
+        if (!entries.length) return jsonResult({ error: "All recognized speech is outside the visible part of the layer" });
+    }
+    return jsonResult({ entries: entries, words: words, compId: comp.id, mapped: mapped, dropped: dropped, srtPath: file.fsName });
+}
+
+function importReviewedSubtitles(entriesJSON, compId, styleMode) {
+    var comp = findCompById(compId);
+    if (!comp) return jsonResult({ error: "The original composition is no longer available. Cancel and start again." });
+    var entries = parseJSONSafe(entriesJSON, null);
+    if (!(entries instanceof Array) || !entries.length || entries.length > 10000) return jsonResult({ error: "Invalid subtitle list" });
+    for (var i = 0; i < entries.length; i++) {
+        var entry = entries[i];
+        if (!entry || typeof entry.start !== "number" || typeof entry.end !== "number" ||
+            !isFinite(entry.start) || !isFinite(entry.end) || entry.start < 0 || entry.end <= entry.start ||
+            typeof entry.text !== "string" || !entry.text.replace(/\s/g, "") || entry.text.length > 20000) {
+            return jsonResult({ error: "Invalid or empty subtitle at line " + (i + 1) });
+        }
+        entry.text = entry.text.replace(/\r\n/g, "\r").replace(/\n/g, "\r");
+    }
+
+    var template = null;
+    if (styleMode === "template") {
+        template = selectedTextTemplate(comp);
+        if (!template) {
+            return jsonResult({ error: "Select a styled text layer in \"" + comp.name + "\", or turn off \"Use selected text layer as style\"." });
+        }
+    }
+
+    try {
+        var count = runUndoGroup("Import Reviewed Subtitles", function () {
+            var created = [];
+            try {
+                var total = createSubtitleLayers(comp, entries, template, created);
+                selectOnlyCreated(comp, created);
+                return total;
+            } catch (error) {
+                var remaining = 0;
+                for (var j = created.length - 1; j >= 0; j--) {
+                    try { created[j].remove(); } catch (cleanupError) { remaining++; }
+                }
+                if (remaining) throw new Error(error.toString() + " — " + remaining + " new layers could not be removed; undo this attempt before retrying.");
+                throw error;
+            }
+        });
+        return jsonResult({ success: true, count: count });
+    } catch (error) { return jsonResult({ error: error.toString() }); }
 }

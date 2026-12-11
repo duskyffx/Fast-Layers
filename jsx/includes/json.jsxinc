@@ -1,0 +1,131 @@
+if (typeof JSON !== "object" || JSON === null) JSON = {};
+
+(function () {
+    var escapes = { '"': '\\"', "\\": "\\\\", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t" };
+
+    function quote(text) {
+        return '"' + String(text).replace(/[\\"\u0000-\u001f\u2028\u2029]/g, function (character) {
+            return escapes[character] || "\\u" + ("0000" + character.charCodeAt(0).toString(16)).slice(-4);
+        }) + '"';
+    }
+
+    function stringifyValue(value) {
+        if (value === null) return "null";
+        switch (typeof value) {
+        case "string": return quote(value);
+        case "number": return isFinite(value) ? String(value) : "null";
+        case "boolean": return value ? "true" : "false";
+        case "object":
+            var parts = [];
+            var i;
+            if (value instanceof Array) {
+                for (i = 0; i < value.length; i++) {
+                    var item = stringifyValue(value[i]);
+                    parts.push(item === undefined ? "null" : item);
+                }
+                return "[" + parts.join(",") + "]";
+            }
+            for (var key in value) {
+                if (!value.hasOwnProperty(key)) continue;
+                var encoded = stringifyValue(value[key]);
+                if (encoded !== undefined) parts.push(quote(key) + ":" + encoded);
+            }
+            return "{" + parts.join(",") + "}";
+        }
+        return undefined;
+    }
+
+    function parseText(text) {
+        var at = 0;
+        text = String(text);
+
+        function fail(message) { throw new SyntaxError("JSON: " + message + " at " + at); }
+        function white() { while (at < text.length && " \t\n\r".indexOf(text.charAt(at)) !== -1) at++; }
+        function expect(word, value) {
+            if (text.substr(at, word.length) !== word) fail("unexpected token");
+            at += word.length;
+            return value;
+        }
+
+        function string() {
+            var result = "";
+            at++;
+            while (at < text.length) {
+                var character = text.charAt(at++);
+                if (character === '"') return result;
+                if (character === "\\") {
+                    character = text.charAt(at++);
+                    if (character === "u") {
+                        var hex = text.substr(at, 4);
+                        if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail("bad unicode escape");
+                        result += String.fromCharCode(parseInt(hex, 16));
+                        at += 4;
+                    } else {
+                        var map = { '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+                        if (!map.hasOwnProperty(character)) fail("bad escape");
+                        result += map[character];
+                    }
+                } else {
+                    result += character;
+                }
+            }
+            fail("unterminated string");
+        }
+
+        function number() {
+            var match = /^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/.exec(text.substring(at));
+            if (!match) fail("bad number");
+            at += match[0].length;
+            return Number(match[0]);
+        }
+
+        function value() {
+            white();
+            var character = text.charAt(at);
+            if (character === "{") {
+                var object = {};
+                at++;
+                white();
+                if (text.charAt(at) === "}") { at++; return object; }
+                while (true) {
+                    white();
+                    if (text.charAt(at) !== '"') fail("expected key");
+                    var key = string();
+                    white();
+                    if (text.charAt(at++) !== ":") fail("expected ':'");
+                    object[key] = value();
+                    white();
+                    character = text.charAt(at++);
+                    if (character === "}") return object;
+                    if (character !== ",") fail("expected ',' or '}'");
+                }
+            }
+            if (character === "[") {
+                var array = [];
+                at++;
+                white();
+                if (text.charAt(at) === "]") { at++; return array; }
+                while (true) {
+                    array.push(value());
+                    white();
+                    character = text.charAt(at++);
+                    if (character === "]") return array;
+                    if (character !== ",") fail("expected ',' or ']'");
+                }
+            }
+            if (character === '"') return string();
+            if (character === "t") return expect("true", true);
+            if (character === "f") return expect("false", false);
+            if (character === "n") return expect("null", null);
+            return number();
+        }
+
+        var result = value();
+        white();
+        if (at !== text.length) fail("unexpected trailing text");
+        return result;
+    }
+
+    if (typeof JSON.stringify !== "function") JSON.stringify = function (value) { return stringifyValue(value); };
+    if (typeof JSON.parse !== "function") JSON.parse = parseText;
+}());

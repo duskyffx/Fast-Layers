@@ -1,6 +1,10 @@
+//@include "includes/json.jsxinc"
 //@include "includes/utils.jsxinc"
+//@include "includes/i18n.jsxinc"
 //@include "includes/create.jsxinc"
 //@include "includes/keys.jsxinc"
+//@include "includes/twixtor.jsxinc"
 //@include "includes/precompose.jsxinc"
 
 //@include "includes/speech2subs.jsxinc"
+//@include "includes/vocalremover.jsxinc"

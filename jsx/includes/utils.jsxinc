@@ -5,10 +5,7 @@ function isCompActive() {
 
 function parseJSONSafe(text, fallback) {
     if (!text) return fallback;
-    try {
-        if (typeof JSON !== "undefined" && JSON.parse) return JSON.parse(text);
-    } catch (jsonError) {}
-    try { return eval("(" + text + ")"); } catch (evalError) {}
+    try { return JSON.parse(text); } catch (jsonError) {}
     return fallback;
 }
 
@@ -133,23 +130,58 @@ function findLayerByName(comp, name) {
 
 function layerSourceToken(layer) {
     try { if (layer.id !== undefined) return "layer:" + layer.id; } catch (error) {}
-    return "index:" + layer.index;
+    return "index:" + layer.index + ":" + layer.name;
+}
+
+function findUniqueLayerByName(comp, name) {
+    var found = null;
+    for (var i = 1; i <= comp.numLayers; i++) {
+        if (comp.layer(i).name !== name) continue;
+        if (found) return null;
+        found = comp.layer(i);
+    }
+    return found;
 }
 
 function findLayerByToken(comp, token) {
     var i;
-    if (String(token).indexOf("layer:") === 0) {
-        var id = parseInt(String(token).substring(6), 10);
+    token = String(token);
+    if (token.indexOf("layer:") === 0) {
+        var id = parseInt(token.substring(6), 10);
         for (i = 1; i <= comp.numLayers; i++) {
             try { if (comp.layer(i).id === id) return comp.layer(i); } catch (error) {}
         }
         return null;
     }
-    if (String(token).indexOf("index:") === 0) {
-        var index = parseInt(String(token).substring(6), 10);
-        return (index >= 1 && index <= comp.numLayers) ? comp.layer(index) : null;
+    if (token.indexOf("index:") === 0) {
+        var rest = token.substring(6);
+        var separator = rest.indexOf(":");
+        var index = parseInt(rest, 10);
+        var layer = (index >= 1 && index <= comp.numLayers) ? comp.layer(index) : null;
+        if (separator === -1) return layer;
+        var name = rest.substring(separator + 1);
+        if (layer && layer.name === name) return layer;
+        return findUniqueLayerByName(comp, name);
     }
-    return findLayerByName(comp, String(token));
+    return findLayerByName(comp, token);
+}
+
+function findCompById(compId) {
+    var id = parseInt(compId, 10);
+    if (!app.project || isNaN(id)) return null;
+    try {
+        if (typeof app.project.itemByID === "function") {
+            var direct = app.project.itemByID(id);
+            return direct instanceof CompItem ? direct : null;
+        }
+    } catch (lookupError) {}
+    for (var i = 1; i <= app.project.numItems; i++) {
+        var item = app.project.item(i);
+        try {
+            if (item instanceof CompItem && item.id === id) return item;
+        } catch (error) {}
+    }
+    return null;
 }
 
 var SKIP_MATCH_NAMES = {
@@ -197,6 +229,13 @@ function propertyAtPath(layer, path) {
     return null;
 }
 
+function remapExpressionLayerIndices(expression, innerIndexToNewLayer) {
+    return String(expression).replace(/(\.layer\(\s*)(\d+)(\s*\))/g, function (match, head, index, tail) {
+        var target = innerIndexToNewLayer.hasOwnProperty(index) ? innerIndexToNewLayer[index] : null;
+        return target ? head + target.index + tail : match;
+    });
+}
+
 function restorePropertyFixups(layer, store, innerIndexToNewLayer) {
     for (var i = 0; i < store.length; i++) {
         var entry = store[i];
@@ -207,15 +246,7 @@ function restorePropertyFixups(layer, store, innerIndexToNewLayer) {
         }
         if (entry.expression !== null) {
             try {
-                var expression = entry.expression;
-                for (var oldIndex in innerIndexToNewLayer) {
-                    if (innerIndexToNewLayer.hasOwnProperty(oldIndex)) {
-                        var newIndex = innerIndexToNewLayer[oldIndex].index;
-                        var pattern = new RegExp("(\\.layer\\()(" + oldIndex + ")(\\))", "g");
-                        expression = expression.replace(pattern, "$1" + newIndex + "$3");
-                    }
-                }
-                prop.expression = expression;
+                prop.expression = remapExpressionLayerIndices(entry.expression, innerIndexToNewLayer);
                 prop.expressionEnabled = true;
             } catch (expressionError) {}
         }

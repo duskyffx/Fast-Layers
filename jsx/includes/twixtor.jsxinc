@@ -1,0 +1,90 @@
+function twixtorEffectsOn(layer) {
+    var result = [];
+    var effects = null;
+    try { effects = layer.property("ADBE Effect Parade"); } catch (error) {}
+    if (!effects) return result;
+    for (var i = 1; i <= effects.numProperties; i++) {
+        var effect = effects.property(i);
+        var label = "";
+        try { label = String(effect.matchName) + " " + String(effect.name); } catch (nameError) {}
+        if (/twixtor/i.test(label)) result.push(effect);
+    }
+    return result;
+}
+
+function twixtorFrameRateProperty(group) {
+    var fallback = null;
+    function visit(node) {
+        for (var i = 1; i <= node.numProperties; i++) {
+            var prop = node.property(i);
+            var name = "";
+            try { name = String(prop.name); } catch (nameError) { continue; }
+            if (prop.propertyType === PropertyType.PROPERTY) {
+                if (!/frame\s*rate|fps/i.test(name) || /output|out\b/i.test(name)) continue;
+                if (/input|src|source/i.test(name)) return prop;
+                if (!fallback) fallback = prop;
+            } else {
+                var found = visit(prop);
+                if (found) return found;
+            }
+        }
+        return null;
+    }
+    return visit(group) || fallback;
+}
+
+function layerSourceFrameRate(layer) {
+    try {
+        var source = layer.source;
+        if (!source) return 0;
+        if (source instanceof CompItem) return source.frameRate;
+        if (source instanceof FootageItem) {
+            try { if (source.mainSource.isStill) return 0; } catch (stillError) {}
+            return source.frameRate;
+        }
+    } catch (error) {}
+    return 0;
+}
+
+function formatFps(value) {
+    return String(Math.round(value * 1000) / 1000);
+}
+
+function setTwixtorFpsFromLayers() {
+    var comp = isCompActive();
+    if (!comp) return jsonResult({ error: "Select an active composition." });
+    var layers = copyLayerArray(comp.selectedLayers);
+    if (!layers.length) return jsonResult({ error: "Select layers with Twixtor." });
+
+    var updated = [];
+    var problems = [];
+    var withTwixtor = 0;
+    try {
+        runUndoGroup("Twixtor FPS from Layer", function () {
+            for (var i = 0; i < layers.length; i++) {
+                var layer = layers[i];
+                var effects = twixtorEffectsOn(layer);
+                if (!effects.length) continue;
+                withTwixtor++;
+                if (isLayerLocked(layer)) { problems.push("\"" + layer.name + "\" is locked — skipped."); continue; }
+                var fps = layerSourceFrameRate(layer);
+                if (!(fps > 0)) { problems.push("\"" + layer.name + "\" has no source frame rate (still image or solid) — skipped."); continue; }
+                for (var e = 0; e < effects.length; e++) {
+                    var prop = twixtorFrameRateProperty(effects[e]);
+                    if (!prop) { problems.push("\"" + layer.name + "\": Twixtor has no Input Frame Rate parameter — skipped."); continue; }
+                    if (prop.numKeys > 0) { problems.push("\"" + layer.name + "\": Input Frame Rate is keyframed — skipped."); continue; }
+                    try {
+                        prop.setValue(fps);
+                        updated.push({ name: layer.name, fps: formatFps(fps) });
+                    } catch (setError) {
+                        problems.push("\"" + layer.name + "\": " + setError.toString());
+                    }
+                }
+            }
+        });
+    } catch (error) {
+        return jsonResult({ error: "Twixtor FPS failed: " + error.toString() });
+    }
+    if (!withTwixtor) return jsonResult({ error: "No Twixtor effect on the selected layers." });
+    return jsonResult({ success: true, updated: updated, problems: problems });
+}

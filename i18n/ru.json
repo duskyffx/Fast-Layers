@@ -1,0 +1,574 @@
+{
+  "exact": {
+    "Fast Tools sections": "Разделы Fast Tools",
+    "Show favorites only": "Только избранное",
+    "Panel settings": "Настройки панели",
+    "Show or hide tools": "Показать или скрыть инструменты",
+    "Create": "Создать",
+    "Keys": "Ключи",
+    "Precomp": "Прекомп",
+    "Audio": "Аудио",
+    "⚑ Report Problem": "⚑ Сообщить о проблеме",
+    "Update available": "Доступно обновление",
+    "Download": "Скачать",
+    "Later": "Позже",
+    "A newer version is available.": "Доступна новая версия.",
+    "All tools are hidden.": "Все инструменты скрыты.",
+    "Choose tools": "Выбрать инструменты",
+    "No visible favorites. Choose stars in Settings or turn off ★.": "Нет видимых избранных. Отметьте звёздочки в настройках или выключите ★.",
+    "Show or hide Null options": "Показать или скрыть настройки Null",
+    "+ Link": "+ Связь",
+    "Start keys": "Ключи",
+    "Position": "Позиция",
+    "Scale": "Масштаб",
+    "Rotation": "Поворот",
+    "Separate Position dimensions (X / Y)": "Разделить координаты позиции (X / Y)",
+    "Separate Position dimensions": "Разделить координаты позиции",
+    "Add Motion Tile to selected unlocked video layers": "Добавить Motion Tile на выбранные незаблокированные видеослои",
+    "Size": "Размер",
+    "Motion Tile Output Width/Height": "Ширина/высота вывода Motion Tile",
+    "Size settings": "Настройки размера",
+    "Solid size settings": "Размер солида",
+    "Solid color": "Цвет солида",
+    "Capture": "Создать",
+    "redistribute selected keyframes": "перераспределить выбранные ключи",
+    "Step (frames)": "Шаг (кадры)",
+    "Step in frames": "Шаг в кадрах",
+    "Remap": "Применить",
+    "split layers at markers": "разрезать слои по маркерам",
+    "Source": "Источник",
+    "Marker source": "Источник маркеров",
+    "Composition": "Композиция",
+    "Refresh marker sources": "Обновить источники маркеров",
+    "Trim": "Разрезать",
+    "precompose selected layers": "прекомпоновать выбранные слои",
+    "Precompose": "Прекомп",
+    "Auto-numbered names": "Автонумерация имён",
+    "Use layer FPS (off = comp FPS)": "FPS слоя (выкл. = FPS композиции)",
+    "Use source size": "Размер исходника",
+    "On: use the original source width and height. Off: use the active composition width and height.": "Вкл.: исходные ширина и высота. Выкл.: размер активной композиции.",
+    "Prefix": "Префикс",
+    "Start": "Начало",
+    "e.g. Scene": "напр. Scene",
+    "un-precompose selected layers": "извлечь слои из прекомпозиций",
+    "Extract": "Извлечь",
+    "duplicate with unique comp": "дубль с отдельной композицией",
+    "Duplicate": "Дублировать",
+    "Speech language": "Язык речи",
+    "Speech language. Auto detects it from the first 30 seconds.": "Язык речи. «Авто» определяет его по первым 30 секундам.",
+    "Auto": "Авто",
+    "Whisper model": "Модель Whisper",
+    "Larger models are more accurate but slower and download more data on first use.": "Большие модели точнее, но медленнее и при первом запуске скачивают больше данных.",
+    "base · fast": "base · быстро",
+    "small · balanced": "small · баланс",
+    "medium · accurate": "medium · точно",
+    "turbo · best, slow on CPU": "turbo · лучше всего, медленно на CPU",
+    "Create subtitles": "Создать субтитры",
+    "Create subtitles from the selected layer": "Создать субтитры из выбранного слоя",
+    "Import SRT": "Импорт SRT",
+    "Cancel": "Отмена",
+    "separate selected layer audio": "разделить звук выбранного слоя",
+    "Output": "Результат",
+    "Separated audio output": "Какие дорожки создать",
+    "Vocals + Instrumental": "Голос + музыка",
+    "Vocals": "Голос",
+    "Instrumental": "Музыка",
+    "Separate": "Разделить",
+    "Advanced": "Дополнительно",
+    "Preset": "Пресет",
+    "Auto audio": "Авто",
+    "After Effects Output Module preset": "Пресет Output Module в After Effects",
+    "Output Module preset for the temporary audio render": "Пресет Output Module для временного рендера звука",
+    "Refresh Output Module presets from After Effects": "Обновить пресеты Output Module из After Effects",
+    "Refresh render presets": "Обновить пресеты рендера",
+    "Used only when the layer has to be rendered (effects, precomps, Time Remap). Choose an Output Module preset with audio enabled (WAV / AIFF).": "Нужен, только если слой приходится рендерить (эффекты, прекомпы, Time Remap). Выберите пресет Output Module со звуком (WAV / AIFF).",
+    "Tools & favorites": "Инструменты и избранное",
+    "Close panel settings": "Закрыть настройки",
+    "Uncheck to hide. Choose ☆ favorites, then use ☆ in the header to filter. Tool parameters are saved automatically.": "Снимите галочку, чтобы скрыть. Отметьте ☆ избранное и включите ☆ в шапке для фильтра. Параметры инструментов сохраняются автоматически.",
+    "Reset tool parameters": "Сбросить параметры инструментов",
+    "Show all tools": "Показать все инструменты",
+    "Language": "Язык",
+    "Interface language": "Язык интерфейса",
+    "Solid Size": "Размер солида",
+    "Close": "Закрыть",
+    "Width": "Ширина",
+    "Height": "Высота",
+    "Comp": "Комп.",
+    "Leave empty to use composition size.": "Оставьте пустым, чтобы взять размер композиции.",
+    "Apply": "Применить",
+    "Report a problem": "Сообщить о проблеме",
+    "Describe the problem...": "Опишите проблему...",
+    "Send": "Отправить",
+    "Sending…": "Отправка…",
+    "Write something or attach a photo": "Напишите что-нибудь или приложите фото",
+    "The image is larger than 5 MB. Attach a smaller screenshot.": "Изображение больше 5 МБ. Приложите скриншот поменьше.",
+    "This CEP runtime does not support report uploads.": "Эта версия CEP не поддерживает отправку отчётов.",
+    "Sent!": "Отправлено!",
+    "The report server did not answer in 30 seconds. It may be waking up — try again in a minute.": "Сервер отчётов не ответил за 30 секунд. Возможно, он просыпается — попробуйте через минуту.",
+    "Error sending report. Check the Internet connection and try again.": "Не удалось отправить отчёт. Проверьте интернет и попробуйте снова.",
+    "After Effects script error. See the JavaScript Console for details.": "Ошибка скрипта After Effects. Подробности — в консоли JavaScript.",
+    "Review subtitles": "Проверка субтитров",
+    "Cancel subtitle creation": "Отменить создание субтитров",
+    "Previous subtitle": "Предыдущий субтитр",
+    "Next subtitle": "Следующий субтитр",
+    "Line": "Строка",
+    "Subtitle number": "Номер субтитра",
+    "Edit text only — timing stays unchanged.": "Меняется только текст — тайминг остаётся прежним.",
+    "Subtitle text": "Текст субтитра",
+    "Check spelling · RU / EN": "Орфография · RU / EN",
+    "Offline dictionary check, not grammar. Nothing is replaced automatically.": "Проверка по офлайн-словарю, не грамматика. Ничего не заменяется автоматически.",
+    "Use selected text layer as style": "Стиль из выделенного текстового слоя",
+    "Select a styled text layer in the composition before Create layers. Each subtitle duplicates it: font, size, stroke, position, animators and effects are kept. The style layer itself is not changed.": "Перед «Создать слои» выделите оформленный текстовый слой. Каждый субтитр дублирует его: шрифт, размер, обводка, позиция, аниматоры и эффекты сохраняются. Сам слой-образец не меняется.",
+    "Off: white Arial sized to the composition height.": "Выкл.: белый Arial, размер по высоте композиции.",
+    "Remove words you added to your personal dictionary": "Удалить слова, добавленные в личный словарь",
+    "Reset dictionary": "Сбросить словарь",
+    "Create layers": "Создать слои",
+    "No layers are created until you confirm. Original SRT stays unchanged.": "Слои не создаются до подтверждения. Исходный SRT не меняется.",
+    "Timing is matched to the selected layer. No layers are created until you confirm. Original SRT stays unchanged.": "Тайминг подогнан под выбранный слой. Слои не создаются до подтверждения. Исходный SRT не меняется.",
+    "Discard text edits? No subtitle layers will be created.": "Отменить правки? Слои субтитров не будут созданы.",
+    "Clear all words you added to the personal spelling dictionary?": "Удалить все слова из личного словаря?",
+    "Each line needs text (up to 20000 characters).": "В каждой строке должен быть текст (до 20000 символов).",
+    "Creating subtitle layers…": "Создание слоёв субтитров…",
+    "Checking locally… Loading the dictionary on first use.": "Локальная проверка… При первом запуске загружается словарь.",
+    "Check supports up to 4000 characters per line. You can still edit this text manually.": "Проверка работает до 4000 символов в строке. Текст можно править вручную.",
+    "No unknown RU/EN words found. This does not verify meaning or grammar.": "Неизвестных слов RU/EN не найдено. Смысл и грамматика не проверяются.",
+    "Choose a replacement for this occurrence only.": "Выберите замену — изменится только это вхождение.",
+    "No suggestions. Edit manually or remember the word.": "Вариантов нет. Исправьте вручную или запомните слово.",
+    "Personal dictionary is full (2000 words).": "Личный словарь заполнен (2000 слов).",
+    "Word remembered for this session; local storage is unavailable.": "Слово запомнено до закрытия панели: локальное хранилище недоступно.",
+    "Unable to load the offline spelling dictionary.": "Не удалось загрузить офлайн-словарь.",
+    "Spelling check timed out. Try a shorter line.": "Проверка заняла слишком много времени. Попробуйте строку короче.",
+    "Offline spelling is unavailable in this panel runtime.": "Офлайн-проверка недоступна в этой версии панели.",
+    "Checking selected layer...": "Проверка выбранного слоя...",
+    "Choose an SRT file...": "Выберите SRT-файл...",
+    "Loading subtitle preview...": "Загрузка субтитров...",
+    "Review text, then choose Create layers.": "Проверьте текст и нажмите «Создать слои».",
+    "Cancelled — no subtitle layers created.": "Отменено — слои субтитров не созданы.",
+    "Cancelled — nothing was created.": "Отменено — ничего не создано.",
+    "Cancelling...": "Отмена...",
+    "Cancelled by user": "Отменено пользователем",
+    "Transcription failed": "Не удалось распознать речь",
+    "After Effects script error": "Ошибка скрипта After Effects",
+    "Invalid response from After Effects": "Некорректный ответ After Effects",
+    "Wait for Vocal Remover to finish, or cancel it first.": "Дождитесь окончания Vocal Remover или отмените его.",
+    "Wait for Speech to Subtitles to finish, or cancel it first.": "Дождитесь окончания распознавания речи или отмените его.",
+    "Installing private Python 3.11…": "Установка отдельного Python 3.11…",
+    "Installing Whisper and CPU PyTorch. First setup can take several minutes…": "Установка Whisper и CPU PyTorch. Первая установка может занять несколько минут…",
+    "Speech runtime is incomplete. Click Create subtitles again to repair it automatically.": "Компоненты распознавания установлены не полностью. Нажмите «Создать субтитры» ещё раз — они восстановятся автоматически.",
+    "Python Whisper did not create an SRT file": "Python Whisper не создал SRT-файл",
+    "Automatic speech recognition currently supports Windows only.": "Автоматическое распознавание речи пока работает только в Windows.",
+    "Speech recognition requires the installed CEP panel.": "Для распознавания нужна установленная CEP-панель.",
+    "Unable to locate the Python speech helper. Reopen Fast Tools.": "Не найден Python-скрипт распознавания. Откройте Fast Tools заново.",
+    "speech/whisper_transcribe.py is missing. Reinstall Fast Tools.": "Нет файла speech/whisper_transcribe.py. Переустановите Fast Tools.",
+    "Python speech engine is unavailable. Reopen Fast Tools.": "Движок распознавания недоступен. Откройте Fast Tools заново.",
+    "Subtitle editor is unavailable. Reinstall Fast Tools.": "Редактор субтитров недоступен. Переустановите Fast Tools.",
+    "Node.js is unavailable. Restart After Effects after installing FastTools.": "Node.js недоступен. Перезапустите After Effects после установки FastTools.",
+    "Unable to install Python": "Не удалось установить Python",
+    "Unable to install Whisper": "Не удалось установить Whisper",
+    "Speech dependency check failed": "Проверка компонентов распознавания не прошла",
+    "Recognizing speech": "Распознавание речи",
+    "Installing video audio support": "Установка поддержки звука из видео",
+    "installing video audio support": "установка поддержки звука из видео",
+    "Installing Python package manager": "Установка менеджера пакетов Python",
+    "installing python package manager": "установка менеджера пакетов Python",
+    "Download was interrupted": "Загрузка прервана",
+    "Download timed out": "Время загрузки истекло",
+    "Too many download redirects": "Слишком много перенаправлений при загрузке",
+    "Downloaded file size is incorrect": "Неверный размер скачанного файла",
+    "Downloaded file checksum is incorrect": "Неверная контрольная сумма скачанного файла",
+    "Unable to extract downloaded files": "Не удалось распаковать скачанные файлы",
+    "Refusing to remove a path outside the FastTools data folder": "Отказ удалять путь вне папки данных FastTools",
+    "No speech was detected in the selected media": "В выбранном файле не найдено речи",
+    "Transcription was cancelled": "Распознавание отменено",
+    "Loading Output Module presets...": "Загрузка пресетов Output Module...",
+    "Saved preset is unavailable. Choose another Output Module preset.": "Сохранённый пресет недоступен. Выберите другой пресет Output Module.",
+    "Could not load presets. Reopen Fast Tools, then click refresh.": "Не удалось загрузить пресеты. Откройте Fast Tools заново и нажмите обновить.",
+    "Rendering audio from the selected layer...": "Рендер звука выбранного слоя...",
+    "Reading audio from the source file...": "Чтение звука из исходного файла...",
+    "Preparing selected layer audio...": "Подготовка звука выбранного слоя...",
+    "Installing private Python runtime...": "Установка отдельного Python...",
+    "Installing vocal separation engine...": "Установка движка разделения голоса...",
+    "Downloading model if needed, then separating audio...": "Загрузка модели при необходимости, затем разделение...",
+    "Importing separated audio into After Effects...": "Импорт дорожек в After Effects...",
+    "Cancelled — nothing was imported.": "Отменено — ничего не импортировано.",
+    "Audio separation failed": "Не удалось разделить звук",
+    "Separating": "Разделение",
+    "Installing engine": "Установка движка",
+    "Installing Python": "Установка Python",
+    "Installing speech dependencies": "Установка компонентов распознавания",
+    "Unable to install the vocal separation engine": "Не удалось установить движок разделения голоса",
+    "Unable to install the private Python runtime": "Не удалось установить отдельный Python",
+    "The selected layer render contains no readable audio": "В рендере выбранного слоя нет читаемого звука",
+    "Rendered and prepared audio paths must be different.": "Пути рендера и подготовленного звука должны различаться.",
+    "Shared audio runtime is unavailable. Restart After Effects.": "Общая аудиосреда недоступна. Перезапустите After Effects.",
+    "Automatic Vocal Remover setup is currently available on Windows only": "Автоматическая установка Vocal Remover пока доступна только в Windows",
+    "After Effects script error while rendering the selected layer": "Ошибка скрипта After Effects при рендере выбранного слоя",
+    "Vocals output was not created": "Дорожка голоса не создана",
+    "Instrumental output was not created": "Дорожка музыки не создана",
+    "Preparing render": "Подготовка рендера",
+    "Rendering audio": "Рендер звука",
+    "No active composition": "Нет активной композиции",
+    "Select an audio or video layer in the timeline": "Выделите аудио- или видеослой на таймлайне",
+    "Selected layer has no source file": "У выбранного слоя нет исходного файла",
+    "Selected layer has no audio": "У выбранного слоя нет звука",
+    "Select an audio, video, or precomposition layer": "Выделите аудио-, видеослой или прекомпозицию",
+    "The selected layer is outside the composition duration": "Выбранный слой за пределами длительности композиции",
+    "The destination composition is not available": "Целевая композиция недоступна",
+    "SRT exceeds the 8 MB preview limit": "SRT больше лимита предпросмотра 8 МБ",
+    "Unable to read the SRT file": "Не удалось прочитать SRT-файл",
+    "No subtitles found": "Субтитры не найдены",
+    "Preview supports up to 10000 subtitles per file": "Предпросмотр поддерживает до 10000 субтитров в файле",
+    "The source layer was removed. Start again.": "Исходный слой удалён. Начните заново.",
+    "All recognized speech is outside the visible part of the layer": "Вся распознанная речь вне видимой части слоя",
+    "The original composition is no longer available. Cancel and start again.": "Исходная композиция больше недоступна. Отмените и начните заново.",
+    "The original composition is no longer available": "Исходная композиция больше недоступна",
+    "Invalid subtitle list": "Некорректный список субтитров",
+    "Render Queue is unavailable": "Render Queue недоступна",
+    "Render Queue is currently rendering. Wait for it to finish, then try again.": "Render Queue сейчас рендерит. Дождитесь окончания и попробуйте снова.",
+    "Invalid temporary output path": "Некорректный временный путь",
+    "Unable to create the temporary audio folder": "Не удалось создать временную папку для звука",
+    "Open a project to load Output Module presets.": "Откройте проект, чтобы загрузить пресеты Output Module.",
+    "Wait for the active render before refreshing presets.": "Дождитесь окончания рендера, затем обновите пресеты.",
+    "No separated audio files were provided": "Нет файлов разделённого звука",
+    "Choose an Output Module preset with audio enabled.": "Выберите пресет Output Module со звуком.",
+    "Unable to copy the selected layer for rendering": "Не удалось скопировать слой для рендера",
+    "After Effects did not complete the temporary audio render": "After Effects не завершил временный рендер звука",
+    "After Effects completed the render, but its output file could not be found": "After Effects завершил рендер, но файл не найден",
+    "Unable to pause an existing Render Queue item": "Не удалось приостановить элемент Render Queue",
+    "Select the active composition!": "Выберите активную композицию!",
+    "Select layers!": "Выделите слои!",
+    "Select an active composition.": "Выберите активную композицию.",
+    "Select properties with keys!": "Выделите свойства с ключами!",
+    "Select at least two keyframes on a property.": "Выделите хотя бы два ключа на свойстве.",
+    "Error: Composition is not active.": "Ошибка: композиция не активна.",
+    "Please select layers to trim!": "Выделите слои для разрезки!",
+    "Source layer not found. Refresh marker sources.": "Слой-источник не найден. Обновите источники маркеров.",
+    "No markers found in the source.": "В источнике нет маркеров.",
+    "Please click on the timeline first!": "Сначала кликните по таймлайну!",
+    "Click on the timeline first!": "Сначала кликните по таймлайну!",
+    "Highlight the timeline!": "Активируйте таймлайн!",
+    "Please select precompositions!": "Выделите прекомпозиции!",
+    "No precompositions selected.": "Прекомпозиции не выбраны.",
+    "Please select a precomposition first!": "Сначала выделите прекомпозицию!",
+    "Selected layers are not precompositions!": "Выбранные слои не прекомпозиции!",
+    "Extracted with limitations:": "Извлечено с ограничениями:",
+    "Created precomposition layer was not found": "Созданный слой прекомпозиции не найден",
+    "Invalid layer time span": "Некорректный временной диапазон слоя",
+    "opacity": "непрозрачность",
+    "effects": "эффекты",
+    "masks": "маски",
+    "blending mode": "режим наложения",
+    "track matte": "трек-матт",
+    "The report also includes the Fast Tools, After Effects, CEP and OS versions.": "К отчёту прикладываются версии Fast Tools, After Effects, CEP и ОС.",
+    "Audio tools require the installed CEP panel.": "Аудиоинструментам нужна установленная CEP-панель.",
+    "Refusing a non-HTTPS download address": "Загрузка разрешена только по HTTPS",
+    "Installing packages": "Установка пакетов",
+    "Installing Python packages. First setup can take several minutes…": "Установка пакетов Python. Первая установка может занять несколько минут…",
+    "Unable to install Python packages": "Не удалось установить пакеты Python",
+    "Python package check failed": "Проверка пакетов Python не прошла",
+    "Quality": "Качество",
+    "Separation quality": "Качество разделения",
+    "Maximum: BS-Roformer, uses an NVIDIA GPU when available. Fast: MDX-Net on the CPU.": "Максимум: BS-Roformer, использует видеокарту NVIDIA, если она есть. Быстро: MDX-Net на процессоре.",
+    "Maximum · Roformer": "Максимум · Roformer",
+    "Fast · MDX": "Быстро · MDX",
+    "Checking for an NVIDIA GPU...": "Проверка видеокарты NVIDIA...",
+    "Installing GPU separation engine (about 2.5 GB, once)...": "Установка GPU-движка разделения (около 2,5 ГБ, один раз)...",
+    "No NVIDIA GPU: maximum quality on the CPU takes about 2× the song length...": "Нет видеокарты NVIDIA: максимальное качество на процессоре — примерно вдвое дольше длины песни...",
+    "The selected part of the layer is silent. Move the layer or its In/Out points to where the sound is.": "Выбранная часть слоя беззвучна. Сдвиньте слой или его In/Out туда, где есть звук.",
+    "The rendered audio is silent. Check that the layer's audio switch is on and that the Output Module preset (Advanced) has audio enabled, or choose Auto audio.": "Отрендеренный звук беззвучен. Проверьте, что у слоя включён звук и что в пресете Output Module (Дополнительно) включено аудио, или выберите Auto audio.",
+    "the audio is empty or silent.": "звук пустой или беззвучный.",
+    "input frame rate from each layer": "входной FPS по каждому слою",
+    "Set FPS": "Задать FPS",
+    "Set Twixtor Input: Frame Rate on the selected layers to each layer's source frame rate": "Записать в Twixtor «Input: Frame Rate» FPS исходника каждого выбранного слоя",
+    "Select layers with Twixtor.": "Выделите слои с Twixtor.",
+    "No Twixtor effect on the selected layers.": "На выбранных слоях нет эффекта Twixtor.",
+    "Split": "Разделить",
+    "FFmpeg could not read the selected part": "FFmpeg не смог прочитать выбранный фрагмент",
+    "Timing stays as recognized; only the text is edited.": "Тайминг остаётся как при распознавании; меняется только текст.",
+    "Check spelling": "Проверить орфографию",
+    "Offline RU / EN dictionary check, not grammar. Nothing is replaced automatically.": "Офлайн-проверка по словарю RU / EN, без грамматики. Ничего не заменяется автоматически.",
+    "Timing follows the selected layer.": "Тайминг привязан к выбранному слою.",
+    "Switch tools on or off. ☆ marks favorites; ☆ in the header shows only them.": "Включайте и выключайте инструменты. ☆ — избранное; ☆ в шапке показывает только его.",
+    "Reset parameters": "Сбросить параметры",
+    "Restore default values of tool options. Favorites are kept.": "Вернуть значения параметров по умолчанию. Избранное сохраняется.",
+    "Merge with next": "Объединить со следующим",
+    "Split this subtitle in two at the cursor (or in the middle). The time is divided by the words.": "Разделить субтитр на два по курсору (или посередине). Время делится по словам.",
+    "Join this subtitle with the next one.": "Объединить этот субтитр со следующим.",
+    "Place the cursor between words, then choose Split.": "Поставьте курсор между словами и нажмите «Разделить».",
+    "This subtitle is too short to split.": "Субтитр слишком короткий, чтобы его разделить."
+  },
+  "patterns": [
+    [
+      "^Fast Tools Report$",
+      "Fast Tools Report"
+    ],
+    [
+      "^New version: (.+)$",
+      "Новая версия: %1"
+    ],
+    [
+      "^Add to favorites: (.+)$",
+      "Добавить в избранное: %1"
+    ],
+    [
+      "^Remove from favorites: (.+)$",
+      "Убрать из избранного: %1"
+    ],
+    [
+      "^Favorite: (.+)$",
+      "Избранное: %1"
+    ],
+    [
+      "^· (.+)$",
+      "· $1"
+    ],
+    [
+      "^Auto audio — (.+)$",
+      "Авто — %1"
+    ],
+    [
+      "^Missing: (.+)$",
+      "Нет: %1"
+    ],
+    [
+      "^(\\d+) locked layers? (?:was|were) skipped\\.$",
+      "Пропущено заблокированных слоёв: %1."
+    ],
+    [
+      "^(\\d+) propert(?:y was|ies were) skipped: the new spacing would overwrite keyframes that are not selected\\. Select them too or use a smaller step\\.$",
+      "Пропущено свойств: %1 — новый шаг перезаписал бы невыделенные ключи. Выделите их тоже или уменьшите шаг."
+    ],
+    [
+      "^(\\d+) layers? could not be precomposed\\.$",
+      "Не удалось прекомпоновать слоёв: %1."
+    ],
+    [
+      "^(\\d+) precompositions? could not be extracted:$",
+      "Не удалось извлечь прекомпозиций: %1:"
+    ],
+    [
+      "^\"(.+)\" uses Time Remap — skipped\\.$",
+      "«%1» использует Time Remap — пропущено."
+    ],
+    [
+      "^\"(.+)\" uses Time Stretch — skipped\\.$",
+      "«%1» использует Time Stretch — пропущено."
+    ],
+    [
+      "^\"(.+)\" is empty — skipped\\.$",
+      "«%1» пустая — пропущено."
+    ],
+    [
+      "^\"(.+)\": (.+) — not transferred$",
+      "«%1»: не перенесено — $2"
+    ],
+    [
+      "^\"(.+)\": was a 3D layer — check the depth of extracted 2D layers$",
+      "«%1»: был 3D-слоем — проверьте глубину извлечённых 2D-слоёв"
+    ],
+    [
+      "^(Remap Keys|Create Null|Marker Split|Create Solid|Batch Precompose|Create Camera|Un-precompose|Unique Duplicate) failed: (.*)$",
+      "%1: ошибка — %2"
+    ],
+    [
+      "^Invalid or empty subtitle at line (\\d+)$",
+      "Пустой или некорректный субтитр в строке %1"
+    ],
+    [
+      "^Select a styled text layer in \"(.+)\", or turn off \"Use selected text layer as style\"\\.$",
+      "Выделите оформленный текстовый слой в «%1» или выключите «Стиль из выделенного текстового слоя»."
+    ],
+    [
+      "^Unable to match subtitles to the layer timing: (.*)$",
+      "Не удалось подогнать субтитры под тайминг слоя: %1"
+    ],
+    [
+      "^Preset \"(.+)\" has audio disabled\\. Enable Audio Output in its settings or choose WAV/AIFF\\.$",
+      "В пресете «%1» выключен звук. Включите Audio Output или выберите WAV/AIFF."
+    ],
+    [
+      "^Preset \"(.+)\" outputs images\\. Choose an audio or movie preset\\.$",
+      "Пресет «%1» выводит изображения. Выберите аудио- или видеопресет."
+    ],
+    [
+      "^Output Module preset \"(.+)\" is unavailable\\. Refresh the preset list and choose another\\.$",
+      "Пресет Output Module «%1» недоступен. Обновите список и выберите другой."
+    ],
+    [
+      "^Cannot enable audio in preset \"(.+)\"\\. Choose an audio Output Module preset\\.$",
+      "Нельзя включить звук в пресете «%1». Выберите аудиопресет Output Module."
+    ],
+    [
+      "^Could not load Output Module presets: (.*)$",
+      "Не удалось загрузить пресеты Output Module: %1"
+    ],
+    [
+      "^Unable to prepare the temporary audio file: (.*)$",
+      "Не удалось подготовить временный аудиофайл: %1"
+    ],
+    [
+      "^Separated audio file was not found: (.*)$",
+      "Файл разделённого звука не найден: %1"
+    ],
+    [
+      "^(Preparing render|Output Module|Rendering audio): (.*)$",
+      "$1: $2"
+    ],
+    [
+      "^Created (\\d+) subtitles$",
+      "Создано субтитров: %1"
+    ],
+    [
+      "^Imported (\\d+) subtitles$",
+      "Импортировано субтитров: %1"
+    ],
+    [
+      "^Imported (\\d+) tracks? • (.*)$",
+      "Импортировано дорожек: %1 • %2"
+    ],
+    [
+      "^(\\d+) line\\(s\\) outside the visible part of the layer were skipped\\.$",
+      "Пропущено строк вне видимой части слоя: %1."
+    ],
+    [
+      "^(.*) Files were saved in (.*)$",
+      "$1 Файлы сохранены в %2"
+    ],
+    [
+      "^After Effects could not import the files\\. They were saved in (.*)$",
+      "After Effects не смог импортировать файлы. Они сохранены в %1"
+    ],
+    [
+      "^First setup needs an Internet connection\\. (.*)$",
+      "Для первой установки нужен интернет. $1"
+    ],
+    [
+      "^Download failed with HTTP (\\d+)$",
+      "Загрузка не удалась: HTTP %1"
+    ],
+    [
+      "^(.+) was not found in the downloaded archive$",
+      "%1 не найден в скачанном архиве"
+    ],
+    [
+      "^Loading Whisper (\\w+) \\(downloads the model on first use\\)…$",
+      "Загрузка Whisper %1 (при первом запуске модель скачивается)…"
+    ],
+    [
+      "^Loading Whisper (\\w+); the first download may take a while…$",
+      "Загрузка Whisper %1; первая загрузка может занять время…"
+    ],
+    [
+      "^Recognizing speech · Whisper (\\w+)…$",
+      "Распознавание речи · Whisper %1…"
+    ],
+    [
+      "^Downloading Whisper (\\w+) (\\d{1,3})%…$",
+      "Загрузка Whisper %1 %2%…"
+    ],
+    [
+      "^Verifying (.+)\\.\\.\\.$",
+      "Проверка: $1..."
+    ],
+    [
+      "^Finishing (.+)\\.\\.\\.$",
+      "Завершение: $1..."
+    ],
+    [
+      "^Not in dictionary: (\\d+\\+?)\\. Choose a word for suggestions\\.$",
+      "Нет в словаре: %1. Выберите слово, чтобы увидеть варианты."
+    ],
+    [
+      "^Finding suggestions for “(.+)”…$",
+      "Поиск вариантов для «%1»…"
+    ],
+    [
+      "^Remember “(.+)”$",
+      "Запомнить «%1»"
+    ],
+    [
+      "^(.+) You can still edit and create subtitles\\.$",
+      "$1 Текст по-прежнему можно править и создавать субтитры."
+    ],
+    [
+      "^Dictionary check failed: (.*)$",
+      "Ошибка проверки словаря: %1"
+    ],
+    [
+      "^runtime/(.+) is missing\\. Reinstall Fast Tools\\.$",
+      "Нет файла runtime/%1. Переустановите Fast Tools."
+    ],
+    [
+      "^(.+) was not installed$",
+      "%1 не установлен"
+    ],
+    [
+      "^executeCommand failed: (.*)$",
+      "Команда After Effects не выполнена: %1"
+    ],
+    [
+      "^Separating on the GPU \\((.+)\\)\\. The model is downloaded once \\(610 MB\\)\\.\\.\\.$",
+      "Разделение на видеокарте (%1). Модель скачивается один раз (610 МБ)..."
+    ],
+    [
+      "^Audio separation failed: (.*)$",
+      "Не удалось разделить звук: $1"
+    ],
+    [
+      "^GPU engine unavailable, using the CPU: (.*)$",
+      "GPU-движок недоступен, работаю на процессоре: %1"
+    ],
+    [
+      "^Twixtor FPS set: (\\d+)$",
+      "Twixtor FPS задан: %1"
+    ],
+    [
+      "^\"(.+)\" — (.+) fps$",
+      "«%1» — %2 fps"
+    ],
+    [
+      "^\"(.+)\" is locked — skipped\\.$",
+      "«%1» заблокирован — пропущено."
+    ],
+    [
+      "^\"(.+)\" has no source frame rate \\(still image or solid\\) — skipped\\.$",
+      "«%1»: у источника нет FPS (картинка или солид) — пропущено."
+    ],
+    [
+      "^\"(.+)\": Twixtor has no Input Frame Rate parameter — skipped\\.$",
+      "«%1»: у Twixtor нет параметра Input Frame Rate — пропущено."
+    ],
+    [
+      "^\"(.+)\": Input Frame Rate is keyframed — skipped\\.$",
+      "«%1»: у Input Frame Rate есть ключи — пропущено."
+    ],
+    [
+      "^Twixtor FPS failed: (.*)$",
+      "Twixtor FPS: ошибка — %1"
+    ],
+    [
+      "^Show (.+)$",
+      "Показать %1"
+    ],
+    [
+      "^ERROR: (.*)$",
+      "Ошибка: $1"
+    ],
+    [
+      "^Error: (.*)$",
+      "Ошибка: $1"
+    ],
+    [
+      "^(.+?): (.+)$",
+      "$1: %2"
+    ],
+    [
+      "^(.+?) (\\d{1,3})%(\\.\\.\\.|…)$",
+      "$1 %2%…"
+    ],
+    [
+      "^(.+?)(\\.\\.\\.|…)$",
+      "$1…"
+    ]
+  ]
+}

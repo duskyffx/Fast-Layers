@@ -132,8 +132,6 @@ function adjustPrecompToLayerSpan(innerComp, innerLayer, precompLayer, originalS
         throw new Error("Invalid layer time span");
     }
 
-    // Match AE's "Adjust composition duration to the time span of the selected layers".
-    // Shift the inner layer before shortening the comp, otherwise AE clips its out point.
     innerLayer.startTime = layerStart - start;
     innerLayer.inPoint = 0;
     innerLayer.outPoint = duration;
@@ -293,8 +291,104 @@ function removeCopiedLayers(copiedLayers) {
     }
 }
 
-function extractOnePrecomp(comp, precompLayer) {
+var EXTRACT_TRANSFORM_2D = ["ADBE Anchor Point", "ADBE Position", "ADBE Scale", "ADBE Rotate Z"];
+var EXTRACT_TRANSFORM_3D = ["ADBE Anchor Point", "ADBE Position", "ADBE Scale", "ADBE Orientation",
+    "ADBE Rotate X", "ADBE Rotate Y", "ADBE Rotate Z"];
+
+function isPropertyStatic(prop) {
+    try { return !!prop && prop.numKeys === 0 && !(prop.expressionEnabled && prop.expression !== ""); } catch (error) {}
+    return false;
+}
+
+function nearlyEqual(left, right) {
+    return Math.abs(Number(left) - Number(right)) < 0.0001;
+}
+
+function precompLayerIsIdentity(layer) {
+    try {
+        if (layer.parent !== null || layer.threeDLayer) return false;
+        var anchor = transformProperty(layer, "ADBE Anchor Point", "Anchor Point");
+        var position = transformProperty(layer, "ADBE Position", "Position");
+        var scale = transformProperty(layer, "ADBE Scale", "Scale");
+        var rotation = transformProperty(layer, "ADBE Rotate Z", "Rotation");
+        if (position.dimensionsSeparated) return false;
+        if (!isPropertyStatic(anchor) || !isPropertyStatic(position) || !isPropertyStatic(scale) || !isPropertyStatic(rotation)) return false;
+        var a = anchor.value, p = position.value, sc = scale.value;
+        return nearlyEqual(p[0], a[0]) && nearlyEqual(p[1], a[1]) &&
+            nearlyEqual(sc[0], 100) && nearlyEqual(sc[1], 100) && nearlyEqual(rotation.value, 0);
+    } catch (error) {}
+    return false;
+}
+
+function copyPropertyAnimation(source, target) {
+    if (!source || !target) return;
+    if (source.numKeys > 0) {
+        for (var i = 1; i <= source.numKeys; i++) {
+            var data = captureKeyframe(source, i);
+            var keyIndex = target.addKey(source.keyTime(i));
+            target.setValueAtKey(keyIndex, data.value);
+            restoreKeyframe(target, keyIndex, data);
+            try { target.setSelectedAtKey(keyIndex, false); } catch (selectError) {}
+        }
+    } else {
+        try { target.setValue(source.value); } catch (valueError) {}
+    }
+    try {
+        if (source.expressionEnabled && source.expression !== "") {
+            target.expression = source.expression;
+            target.expressionEnabled = true;
+        }
+    } catch (expressionError) {}
+}
+
+function createTransformNull(comp, precompLayer) {
+    var nullLayer = comp.layers.addNull(Math.max(comp.frameDuration, precompLayer.outPoint - precompLayer.inPoint));
+    nullLayer.name = precompLayer.name + " Transform";
+    try { nullLayer.threeDLayer = precompLayer.threeDLayer; } catch (dimensionError) {}
+    nullLayer.startTime = precompLayer.inPoint;
+    nullLayer.inPoint = precompLayer.inPoint;
+    nullLayer.outPoint = precompLayer.outPoint;
+    try { nullLayer.label = precompLayer.label; } catch (labelError) {}
+
+    var names = precompLayer.threeDLayer ? EXTRACT_TRANSFORM_3D : EXTRACT_TRANSFORM_2D;
+    for (var i = 0; i < names.length; i++) {
+        var source = transformProperty(precompLayer, names[i]);
+        var target = transformProperty(nullLayer, names[i]);
+        if (!source || !target) continue;
+        if (names[i] === "ADBE Position" && source.dimensionsSeparated) {
+            target.dimensionsSeparated = true;
+            var axes = precompLayer.threeDLayer ? 3 : 2;
+            for (var axis = 0; axis < axes; axis++) {
+                copyPropertyAnimation(transformProperty(precompLayer, "ADBE Position_" + axis), transformProperty(nullLayer, "ADBE Position_" + axis));
+            }
+        } else {
+            copyPropertyAnimation(source, target);
+        }
+    }
+    if (precompLayer.parent) nullLayer.setParentWithJump(precompLayer.parent);
+    return nullLayer;
+}
+
+function lostPrecompLayerFeatures(layer) {
+    var lost = [];
+    try {
+        var opacity = transformProperty(layer, "ADBE Opacity", "Opacity");
+        if (!isPropertyStatic(opacity) || !nearlyEqual(opacity.value, 100)) lost.push("opacity");
+    } catch (opacityError) {}
+    try { if (layer.property("ADBE Effect Parade").numProperties > 0) lost.push("effects"); } catch (effectError) {}
+    try { if (layer.property("ADBE Mask Parade").numProperties > 0) lost.push("masks"); } catch (maskError) {}
+    try { if (layer.blendingMode !== BlendingMode.NORMAL) lost.push("blending mode"); } catch (blendError) {}
+    try { if (layer.trackMatteType !== TrackMatteType.NO_TRACK_MATTE) lost.push("track matte"); } catch (matteError) {}
+    return lost;
+}
+
+function extractOnePrecomp(comp, precompLayer, warnings) {
     var innerComp = precompLayer.source;
+    var remapped = false;
+    try { remapped = !!precompLayer.timeRemapEnabled; } catch (remapError) {}
+    if (remapped) throw new Error("\"" + precompLayer.name + "\" uses Time Remap — skipped.");
+    if (!nearlyEqual(precompLayer.stretch, 100)) throw new Error("\"" + precompLayer.name + "\" uses Time Stretch — skipped.");
+    if (innerComp.numLayers === 0) throw new Error("\"" + precompLayer.name + "\" is empty — skipped.");
     var timeOffset = precompLayer.startTime;
     var precompIn = precompLayer.inPoint;
     var precompOut = precompLayer.outPoint;
@@ -357,6 +451,7 @@ function extractOnePrecomp(comp, precompLayer) {
         restoreInnerSourceLayers(layerInfos);
     }
 
+    var transformNull = null;
     try {
         for (var parentIndex2 = 0; parentIndex2 < copiedLayers.length; parentIndex2++) {
             var copied = copiedLayers[parentIndex2];
@@ -365,6 +460,21 @@ function extractOnePrecomp(comp, precompLayer) {
                 setWorldTransform(copied.layer, copied.info.transform);
             }
         }
+
+        if (!precompLayerIsIdentity(precompLayer)) {
+            transformNull = createTransformNull(comp, precompLayer);
+            transformNull.moveBefore(copiedLayers[0].layer);
+            for (var rootIndex = 0; rootIndex < copiedLayers.length; rootIndex++) {
+                if (copiedLayers[rootIndex].info.parentIndex === -1 || !innerIndexToNewLayer[copiedLayers[rootIndex].info.parentIndex]) {
+                    copiedLayers[rootIndex].layer.setParentWithJump(transformNull);
+                }
+            }
+        }
+        var lost = lostPrecompLayerFeatures(precompLayer);
+        if (lost.length && warnings) warnings.push("\"" + precompLayer.name + "\": " + lost.join(", ") + " — not transferred");
+        var was3D = false;
+        try { was3D = !!precompLayer.threeDLayer; } catch (threeDError) {}
+        if (was3D && warnings) warnings.push("\"" + precompLayer.name + "\": was a 3D layer — check the depth of extracted 2D layers");
 
         for (var restoreIndex = 0; restoreIndex < copiedLayers.length; restoreIndex++) {
             var copiedLayer = copiedLayers[restoreIndex].layer;
@@ -383,10 +493,12 @@ function extractOnePrecomp(comp, precompLayer) {
         precompLayer.remove();
     } catch (restoreError) {
         removeCopiedLayers(copiedLayers);
+        if (transformNull) { try { transformNull.remove(); } catch (nullRemoveError) {} }
         throw restoreError;
     }
 
     var result = [];
+    if (transformNull) result.push(transformNull);
     for (var resultIndex = 0; resultIndex < copiedLayers.length; resultIndex++) result.push(copiedLayers[resultIndex].layer);
     return result;
 }
@@ -415,15 +527,18 @@ function unPrecompose() {
     targets.sort(function (left, right) { return right.index - left.index; });
     var extracted = [];
     var failed = 0;
+    var problems = [];
+    var warnings = [];
     try {
         runUndoGroup("Un-precompose", function () {
             clearSelection(comp);
             for (var targetIndex = 0; targetIndex < targets.length; targetIndex++) {
                 try {
-                    var layers = extractOnePrecomp(comp, targets[targetIndex]);
+                    var layers = extractOnePrecomp(comp, targets[targetIndex], warnings);
                     for (var layerIndex = 0; layerIndex < layers.length; layerIndex++) extracted.push(layers[layerIndex]);
                 } catch (extractError) {
                     failed++;
+                    problems.push(extractError.message || extractError.toString());
                     $.writeln("unPrecompose error: " + extractError.toString());
                 }
             }
@@ -435,7 +550,11 @@ function unPrecompose() {
     }
 
     alertLockedLayers(countMapEntries(locked));
-    if (failed > 0) alert(failed + (failed === 1 ? " precomposition could not be extracted." : " precompositions could not be extracted."));
+    if (failed > 0) {
+        alert(failed + (failed === 1 ? " precomposition could not be extracted:\n" : " precompositions could not be extracted:\n") +
+            problems.slice(0, 8).join("\n"));
+    }
+    if (warnings.length) alert("Extracted with limitations:\n" + warnings.slice(0, 8).join("\n"));
 }
 
 function duplicateCompUnique() {

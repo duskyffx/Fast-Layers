@@ -3,12 +3,38 @@
 
     var FastTools = window.FastTools = window.FastTools || {};
     var csInterface = new CSInterface();
-    var CURRENT_VERSION = "1.2.0";
+    var CURRENT_VERSION = readManifestVersion();
+    var REPORT_TIMEOUT_MS = 30000;
+    var REPORT_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
     var REPORT_SERVER = "https://server-for-script.onrender.com";
     var UPDATE_URL = "https://raw.githubusercontent.com/duskyffx/Fast-Layers/main/version.json";
     var dom = {};
     var updateDownloadUrl = "";
     var markerSourcesLoaded = false;
+    var markerSourcesLoading = false;
+    var tabs = [], panels = [], markerRefreshButton;
+    var initialized = false;
+
+    function readManifestVersion() {
+        var xml = "";
+        try {
+            var nodeRequire = typeof window.require === "function" ? window.require : null;
+            if (nodeRequire && typeof SystemPath !== "undefined") {
+                var root = new CSInterface().getSystemPath(SystemPath.EXTENSION);
+                xml = nodeRequire("fs").readFileSync(nodeRequire("path").join(root, "CSXS", "manifest.xml"), "utf8");
+            }
+        } catch (nodeError) {}
+        if (!xml) {
+            try {
+                var request = new XMLHttpRequest();
+                request.open("GET", "CSXS/manifest.xml", false);
+                request.send(null);
+                xml = request.responseText || "";
+            } catch (requestError) {}
+        }
+        var match = /ExtensionBundleVersion\s*=\s*"([^"]+)"/.exec(xml);
+        return match ? match[1] : "0.0.0";
+    }
 
     function byId(id) {
         return dom[id] || (dom[id] = document.getElementById(id));
@@ -21,9 +47,13 @@
             "solidW", "solidH", "modalOverlay", "remapStep", "markerSource", "pcAutoNumber",
             "pcUseLayerFps", "pcKeepSourceSize", "pcFields", "pcPrefixInput", "pcStartInput", "pcPreview",
             "reportModal", "reportText", "reportImage", "reportSendBtn", "s2sMainBtn",
-            "s2sImportBtn", "s2sStatus", "s2sProgress"
+            "s2sImportBtn", "s2sStatus", "s2sProgress", "vrOutputMode", "vrMainBtn",
+            "vrStatus", "vrProgress", "vrRenderPreset", "vrRefreshPresets"
         ];
         for (var i = 0; i < ids.length; i++) byId(ids[i]);
+        tabs = document.querySelectorAll(".tab-btn");
+        panels = document.querySelectorAll(".tab-panel");
+        markerRefreshButton = document.querySelector('[data-action="refresh-markers"]');
     }
 
     function debounce(fn, wait) {
@@ -88,7 +118,9 @@
             }
 
             setButtonBusy(button, true);
-            csInterface.evalScript(script, function (result) {
+            var callbackStarted = false;
+            function receive(result) {
+                callbackStarted = true;
                 setButtonBusy(button, false);
                 if (isEvalError(result)) {
                     if (typeof options.onError === "function") options.onError(result);
@@ -96,7 +128,15 @@
                     return;
                 }
                 if (typeof callback === "function") callback(result);
-            });
+            }
+            try {
+                csInterface.evalScript(script, receive);
+            } catch (error) {
+                if (callbackStarted) throw error;
+                setButtonBusy(button, false);
+                if (typeof options.onError === "function") options.onError(error.message || String(error));
+                if (!options.silent) window.alert(error.message || String(error));
+            }
         }
     };
 
@@ -110,20 +150,21 @@
     }
 
     function activateTab(id) {
-        var tabs = document.querySelectorAll(".tab-btn");
-        var panels = document.querySelectorAll(".tab-panel");
+        if (FastTools.panelSettings) id = FastTools.panelSettings.resolveTab(id);
         var i;
         for (i = 0; i < tabs.length; i++) {
             var tabActive = tabs[i].getAttribute("data-tab") === id;
-            tabs[i].classList.toggle("active", tabActive);
-            tabs[i].setAttribute("aria-selected", tabActive ? "true" : "false");
+            if (tabs[i].classList.contains("active") !== tabActive) tabs[i].classList.toggle("active", tabActive);
+            var selected = tabActive ? "true" : "false";
+            if (tabs[i].getAttribute("aria-selected") !== selected) tabs[i].setAttribute("aria-selected", selected);
         }
         for (i = 0; i < panels.length; i++) {
             var panelActive = panels[i].id === "tab-" + id;
-            panels[i].classList.toggle("active", panelActive);
-            panels[i].hidden = !panelActive;
+            if (panels[i].classList.contains("active") !== panelActive) panels[i].classList.toggle("active", panelActive);
+            if (panels[i].hidden !== !panelActive) panels[i].hidden = !panelActive;
         }
-        if (id === "keys" && !markerSourcesLoaded) refreshMarkerSources(null, true);
+        if (id === "keys" && !markerSourcesLoaded && (!FastTools.panelSettings || FastTools.panelSettings.isVisible("marker"))) refreshMarkerSources(null, true);
+        if (id === "speech" && FastTools.vocal && (!FastTools.panelSettings || FastTools.panelSettings.isVisible("vocal"))) FastTools.vocal.onShow();
     }
 
     function updateCheckboxPill(input) {
@@ -167,8 +208,6 @@
         var color = (byId("solidColor").value || "#ffffff").replace("#", "");
         var width = parsePositiveNumber(byId("solidW").value, 0);
         var height = parsePositiveNumber(byId("solidH").value, 0);
-        byId("solidW").value = "";
-        byId("solidH").value = "";
         Host.call("createSolid", [color, width, height], null, { button: button });
     }
 
@@ -185,7 +224,10 @@
     }
 
     function refreshMarkerSources(button, silent) {
+        if (markerSourcesLoading) return;
+        markerSourcesLoading = true;
         Host.call("getMarkerSources", [], function (result) {
+            markerSourcesLoading = false;
             var select = byId("markerSource");
             var previous = select.value;
             var sources = parseJSON(result, null);
@@ -199,11 +241,11 @@
                 }
             }
 
-            select.textContent = "";
+            var fragment = document.createDocumentFragment();
             var compOption = document.createElement("option");
             compOption.value = "comp";
-            compOption.textContent = "Composition";
-            select.appendChild(compOption);
+            compOption.textContent = FastTools.i18n ? FastTools.i18n.t("Composition") : "Composition";
+            fragment.appendChild(compOption);
 
             for (var j = 0; j < sources.length; j++) {
                 var source = sources[j];
@@ -211,13 +253,49 @@
                 option.value = source.value || source.name || "";
                 option.textContent = source.label || source.name || option.value;
                 option.title = option.textContent;
-                if (option.value) select.appendChild(option);
+                if (option.value) fragment.appendChild(option);
             }
 
+            select.textContent = "";
+            select.appendChild(fragment);
             select.value = previous;
             if (!select.value) select.value = "comp";
             markerSourcesLoaded = true;
-        }, { button: button, silent: !!silent });
+        }, { button: button || markerRefreshButton, silent: !!silent, onError: function () {
+            markerSourcesLoading = false;
+        }});
+    }
+
+    var statusTimers = {};
+    var TWIXTOR_RESULT_MS = 4000;
+    var TWIXTOR_PROBLEM_MS = 8000;
+
+    function setToolStatus(id, message, type, clearAfterMs) {
+        var status = byId(id);
+        if (!status) return;
+        window.clearTimeout(statusTimers[id]);
+        status.textContent = message || "";
+        status.className = "tool-status" + (type ? " " + type : "");
+        if (message && clearAfterMs > 0) {
+            statusTimers[id] = window.setTimeout(function () { setToolStatus(id, "", ""); }, clearAfterMs);
+        }
+    }
+
+    function runTwixtorFps(button) {
+        setToolStatus("twixtorStatus", "", "");
+        Host.call("setTwixtorFpsFromLayers", [], function (result) {
+            var data = parseJSON(result, null) || { error: "Invalid response from After Effects" };
+            if (data.error) { setToolStatus("twixtorStatus", data.error, "error", TWIXTOR_PROBLEM_MS); return; }
+            var lines = [];
+            var updated = data.updated || [];
+            if (updated.length) lines.push("Twixtor FPS set: " + updated.length);
+            for (var i = 0; i < updated.length && i < 12; i++) lines.push("\"" + updated[i].name + "\" — " + updated[i].fps + " fps");
+            if (updated.length > 12) lines.push("… +" + (updated.length - 12));
+            var problems = data.problems || [];
+            for (var j = 0; j < problems.length && j < 6; j++) lines.push(problems[j]);
+            setToolStatus("twixtorStatus", lines.join("\n"), problems.length ? (updated.length ? "working" : "error") : "success",
+                problems.length ? TWIXTOR_PROBLEM_MS : TWIXTOR_RESULT_MS);
+        }, { button: button });
     }
 
     function trimByMarkers(button) {
@@ -268,6 +346,14 @@
         return 0;
     }
 
+    var UPDATE_HOSTS = /^(?:github\.com|(?:[\w-]+\.)*githubusercontent\.com)$/i;
+    var UPDATE_FALLBACK_URL = "https://github.com/duskyffx/Fast-Layers";
+
+    function safeUpdateUrl(value) {
+        var match = /^https:\/\/([^\/?#:@]+)(?:[\/?#]|$)/i.exec(String(value || ""));
+        return match && UPDATE_HOSTS.test(match[1]) ? String(value) : "";
+    }
+
     function checkForUpdate() {
         if (typeof window.fetch !== "function") return;
         window.fetch(UPDATE_URL + "?v=" + Date.now(), { cache: "no-store" })
@@ -276,14 +362,14 @@
                 return response.json();
             })
             .then(function (data) {
-                if (!data || compareVersions(data.version, CURRENT_VERSION) <= 0) return;
+                if (!data || !/^\d+(\.\d+){0,3}$/.test(String(data.version))) return;
+                if (compareVersions(data.version, CURRENT_VERSION) <= 0) return;
                 byId("updateVersion").textContent = "New version: " + data.version;
-                byId("updateMessage").textContent = data.message || "A newer version is available.";
-                updateDownloadUrl = data.url || "";
+                byId("updateMessage").textContent = String(data.message || "A newer version is available.").substring(0, 400);
+                updateDownloadUrl = safeUpdateUrl(data.url) || UPDATE_FALLBACK_URL;
                 byId("updateBox").hidden = false;
             })
             .catch(function () {
-                // Update checks are optional and must never interrupt the panel.
             });
     }
 
@@ -293,6 +379,31 @@
         else window.open(url, "_blank");
     }
 
+    function environmentSummary() {
+        var parts = ["Fast Tools " + CURRENT_VERSION];
+        try {
+            var host = csInterface.getHostEnvironment();
+            if (host) parts.push((host.appName || "AE") + " " + (host.appVersion || "?") + " (" + (host.appLocale || "?") + ")");
+        } catch (hostError) {}
+        try { parts.push(csInterface.getOSInformation()); } catch (osError) {}
+        try {
+            var api = JSON.parse(window.__adobe_cep__.getCurrentApiVersion());
+            parts.push("CEP " + api.major + "." + api.minor);
+        } catch (cepError) {}
+        return parts.join(" · ");
+    }
+
+    function withTimeout(promise, milliseconds, controller) {
+        return new Promise(function (resolve, reject) {
+            var timer = window.setTimeout(function () {
+                if (controller) { try { controller.abort(); } catch (abortError) {} }
+                reject(new Error("timeout"));
+            }, milliseconds);
+            promise.then(function (value) { window.clearTimeout(timer); resolve(value); },
+                function (error) { window.clearTimeout(timer); reject(error); });
+        });
+    }
+
     function sendReport(button) {
         var text = byId("reportText").value.trim();
         var file = byId("reportImage").files[0];
@@ -300,44 +411,65 @@
             window.alert("Write something or attach a photo");
             return;
         }
+        if (file && file.size > REPORT_MAX_IMAGE_BYTES) {
+            window.alert("The image is larger than 5 MB. Attach a smaller screenshot.");
+            return;
+        }
         if (typeof window.fetch !== "function") {
             window.alert("This CEP runtime does not support report uploads.");
             return;
         }
 
-        var caption = "Fast Tools Report\n\nProblem:\n" + (text || "No text") + "\n\nVersion: " + CURRENT_VERSION;
-        var request;
+        var caption = "Fast Tools Report\n\nProblem:\n" + (text || "No text") + "\n\n" + environmentSummary();
+        var controller = typeof window.AbortController === "function" ? new window.AbortController() : null;
+        var options;
+        var endpoint;
         if (file) {
             var form = new FormData();
             form.append("caption", caption);
             form.append("photo", file);
-            request = window.fetch(REPORT_SERVER + "/report-photo", { method: "POST", body: form });
+            endpoint = "/report-photo";
+            options = { method: "POST", body: form };
         } else {
-            request = window.fetch(REPORT_SERVER + "/report", {
+            endpoint = "/report";
+            options = {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ text: caption })
-            });
+            };
         }
+        if (controller) options.signal = controller.signal;
 
         setButtonBusy(button, true);
-        request.then(function (response) {
+        button.textContent = "Sending…";
+        withTimeout(window.fetch(REPORT_SERVER + endpoint, options), REPORT_TIMEOUT_MS, controller).then(function (response) {
             if (!response.ok) throw new Error("Report request failed: " + response.status);
             byId("reportText").value = "";
             byId("reportImage").value = "";
             toggleModal(byId("reportModal"), false);
             window.alert("Sent!");
-        }).catch(function () {
-            window.alert("Error sending report");
+        }).catch(function (error) {
+            window.alert(error && error.message === "timeout" ?
+                "The report server did not answer in 30 seconds. It may be waking up — try again in a minute." :
+                "Error sending report. Check the Internet connection and try again.");
         }).then(function () {
+            button.textContent = "Send";
             setButtonBusy(button, false);
         });
     }
 
     function handleAction(action, button) {
+        if (FastTools.subtitleEditor && FastTools.subtitleEditor.handleAction(action, button)) return;
+        if (FastTools.panelSettings && FastTools.panelSettings.handleAction(action, button)) return;
         switch (action) {
         case "create-null":
             runNull(button, button.getAttribute("data-parent") === "true");
+            break;
+        case "twixtor-fps":
+            runTwixtorFps(button);
+            break;
+        case "set-language":
+            if (FastTools.i18n) FastTools.i18n.setChoice(button.getAttribute("data-lang"));
             break;
         case "toggle-solid-settings":
             toggleModal(byId("modalOverlay"));
@@ -386,7 +518,13 @@
             break;
         case "speech-create":
         case "speech-import":
+        case "speech-cancel":
             if (FastTools.speech) FastTools.speech.handleAction(action, button);
+            break;
+        case "vocal-separate":
+        case "vocal-refresh-presets":
+        case "vocal-cancel":
+            if (FastTools.vocal) FastTools.vocal.handleAction(action, button);
             break;
         }
     }
@@ -405,9 +543,12 @@
         }
         if (event.target === byId("modalOverlay")) toggleModal(byId("modalOverlay"), false);
         if (event.target === byId("reportModal")) toggleModal(byId("reportModal"), false);
+        if (event.target === byId("panelSettings")) FastTools.panelSettings.handleAction("close-panel-settings");
     }
 
     function onDocumentInput(event) {
+        if (FastTools.subtitleEditor) FastTools.subtitleEditor.handleInput(event.target);
+        if (FastTools.toolPreferences) FastTools.toolPreferences.changed(event.target, false);
         var id = event.target && event.target.id;
         if (id === "pcPrefixInput" || id === "pcStartInput") updatePrecompPreviewDebounced();
     }
@@ -418,27 +559,46 @@
         updateCheckboxPill(target);
         if (target.id === "keysPos") syncPositionDimensionControl();
         if (target.id === "pcAutoNumber") updatePrecompPreview();
+        if (FastTools.vocal) FastTools.vocal.handleChange(target.id);
+        if (FastTools.panelSettings) FastTools.panelSettings.handleChange(target);
+        if (FastTools.toolPreferences) FastTools.toolPreferences.changed(target, true);
     }
 
     function onKeyDown(event) {
+        if (FastTools.subtitleEditor && FastTools.subtitleEditor.handleKey(event)) return;
+        if (FastTools.panelSettings && FastTools.panelSettings.handleKey(event)) return;
         if (event.key !== "Escape" && event.keyCode !== 27) return;
         toggleModal(byId("modalOverlay"), false);
         toggleModal(byId("reportModal"), false);
     }
 
-    function init() {
-        cacheDom();
-        document.addEventListener("click", onDocumentClick, false);
-        document.addEventListener("input", onDocumentInput, false);
-        document.addEventListener("change", onDocumentChange, false);
-        document.addEventListener("keydown", onKeyDown, false);
-
+    function syncOptions() {
         var pills = document.querySelectorAll(".psr-check input");
         for (var i = 0; i < pills.length; i++) updateCheckboxPill(pills[i]);
         syncPositionDimensionControl();
         updatePrecompPreview();
-        activateTab("create");
+    }
+
+    function init() {
+        if (initialized) return;
+        initialized = true;
+        cacheDom();
+        var versionLabel = document.getElementById("panelVersion");
+        if (versionLabel) {
+            versionLabel.textContent = "v" + CURRENT_VERSION;
+            versionLabel.setAttribute("aria-label", "Version " + CURRENT_VERSION);
+        }
+        if (FastTools.toolPreferences) FastTools.toolPreferences.init();
+        document.addEventListener("click", onDocumentClick, false);
+        document.addEventListener("input", onDocumentInput, false);
+        document.addEventListener("change", onDocumentChange, false);
+        document.addEventListener("keydown", onKeyDown, false);
+        syncOptions();
+        if (FastTools.i18n) FastTools.i18n.init();
         if (FastTools.speech) FastTools.speech.init();
+        if (FastTools.vocal) FastTools.vocal.init();
+        if (FastTools.panelSettings) FastTools.panelSettings.init();
+        else activateTab("create");
         window.setTimeout(checkForUpdate, 350);
     }
 
@@ -446,6 +606,8 @@
     FastTools.dom = byId;
     FastTools.Host = Host;
     FastTools.parseJSON = parseJSON;
+    FastTools.activateTab = activateTab;
+    FastTools.syncOptions = syncOptions;
 
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init, false);
     else init();

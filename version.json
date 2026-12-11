@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
-  "message": "Simple source-size or composition-size choice for Precompose.",
+  "version": "1.2.1",
+  "message": "New compact Apple-style look with RU/EN in the header and a ☆ on every tool. Vocal Remover: BS-Roformer quality, NVIDIA GPU acceleration, reads audio through precomps and renders sound only. Subtitles: only the trimmed part is recognized; Split and Merge buttons in the editor. New Twixtor FPS tool.",
   "url": "https://github.com/duskyffx/Fast-Layers/archive/refs/heads/main.zip"
 }

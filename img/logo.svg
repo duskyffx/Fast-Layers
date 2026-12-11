@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="160 180 920 920">
+  <!-- Fast Tools logo: slanted "D" with a blade-like swoosh (vector trace of the supplied artwork). -->
+  <defs>
+    <linearGradient id="face" x1="980" y1="300" x2="260" y2="880" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f0c4ff"/>
+      <stop offset="0.28" stop-color="#b56cff"/>
+      <stop offset="0.6" stop-color="#7a3fe0"/>
+      <stop offset="1" stop-color="#26113f"/>
+    </linearGradient>
+    <linearGradient id="bevel" x1="600" y1="420" x2="420" y2="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#12061f" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#12061f" stop-opacity="0.15"/>
+    </linearGradient>
+    <linearGradient id="inner" x1="760" y1="420" x2="760" y2="960" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#12061f" stop-opacity="0.65"/>
+      <stop offset="1" stop-color="#12061f" stop-opacity="0.2"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="880" cy="800" r="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b070ff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#b070ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="blade" x1="745" y1="575" x2="180" y2="972" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#d9a2ff"/>
+      <stop offset="0.45" stop-color="#9a58f0"/>
+      <stop offset="1" stop-color="#3a1a66"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Stem, top bar and bowl ending in a long tail -->
+  <path id="d" fill="url(#face)" d="M232 860 L438 302 Q446 282 470 282 L760 282 C905 282 1048 365 1048 525 C1048 715 860 942 420 975 C600 935 760 810 832 690 C878 612 876 520 840 468 C805 422 745 406 650 406 L588 408 L445 748 Z"/>
+  <!-- Inner faces give the letter its depth -->
+  <path fill="url(#bevel)" d="M540 412 Q552 406 588 408 L445 748 L372 688 Z"/>
+  <path fill="url(#inner)" d="M650 406 C770 402 860 440 900 515 C948 600 935 705 868 800 C790 900 650 952 420 975 C600 935 760 810 832 690 C878 612 876 520 840 468 C805 422 745 406 650 406 Z"/>
+  <path fill="url(#glow)" d="M650 406 C770 402 860 440 900 515 C948 600 935 705 868 800 C790 900 650 952 420 975 C600 935 760 810 832 690 C878 612 876 520 840 468 C805 422 745 406 650 406 Z"/>
+  <!-- Soft highlight along the top edge -->
+  <path fill="none" stroke="#ffe6ff" stroke-opacity="0.55" stroke-width="6" stroke-linecap="round" d="M470 286 L760 286 C880 286 990 340 1030 430"/>
+
+  <!-- Blade swoosh -->
+  <path fill="url(#blade)" d="M180 972 C360 835 560 700 745 575 C660 715 480 865 180 972 Z"/>
+</svg>

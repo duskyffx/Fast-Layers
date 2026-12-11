@@ -1,0 +1,57 @@
+var FT_I18N = FT_I18N || { language: "en", exact: {}, patterns: [] };
+
+function ftSetLanguage(language, payload) {
+    FT_I18N.language = language === "ru" ? "ru" : "en";
+    FT_I18N.exact = {};
+    FT_I18N.patterns = [];
+    if (FT_I18N.language === "ru") {
+        var data = parseJSONSafe(payload, null);
+        if (data) {
+            FT_I18N.exact = data.exact || {};
+            var patterns = data.patterns || [];
+            for (var i = 0; i < patterns.length; i++) {
+                try { FT_I18N.patterns.push([new RegExp(patterns[i][0]), patterns[i][1]]); } catch (patternError) {}
+            }
+        }
+    }
+    return FT_I18N.language;
+}
+
+function ftTranslateLine(line, depth) {
+    if (FT_I18N.language !== "ru" || !line) return line;
+    var match = /^(\s*)([\s\S]*?)(\s*)$/.exec(line);
+    var lead = match[1], body = match[2], tail = match[3];
+    if (!body) return line;
+    if (FT_I18N.exact.hasOwnProperty(body)) return lead + FT_I18N.exact[body] + tail;
+    if (depth > 2) return line;
+    for (var i = 0; i < FT_I18N.patterns.length; i++) {
+        var found = FT_I18N.patterns[i][0].exec(body);
+        if (!found) continue;
+        var result = String(FT_I18N.patterns[i][1]).replace(/([$%])(\d)/g, function (all, kind, index) {
+            var group = found[Number(index)] || "";
+            if (kind === "%") return group;
+            var parts = group.split(", ");
+            for (var k = 0; k < parts.length; k++) parts[k] = ftTranslateLine(parts[k], depth + 1);
+            return parts.join(", ");
+        });
+        if (result === body) continue;
+        return lead + result + tail;
+    }
+    return line;
+}
+
+function ftTranslate(text) {
+    text = String(text);
+    if (FT_I18N.language !== "ru" || !/[A-Za-z]/.test(text)) return text;
+    var lines = text.split("\n");
+    for (var i = 0; i < lines.length; i++) lines[i] = ftTranslateLine(lines[i], 0);
+    return lines.join("\n");
+}
+
+try {
+    if (!$.global.__ftNativeAlert) $.global.__ftNativeAlert = alert;
+    alert = function (message, title, errorIcon) {
+        if (title === undefined) return $.global.__ftNativeAlert(ftTranslate(message));
+        return $.global.__ftNativeAlert(ftTranslate(message), title, errorIcon);
+    };
+} catch (alertError) {}

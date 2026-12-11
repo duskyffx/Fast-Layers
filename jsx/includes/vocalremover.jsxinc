@@ -1,0 +1,478 @@
+function vocalRenderBounds(comp, layer) {
+    var start = Math.max(0, layer.inPoint);
+    var end = Math.min(comp.duration, layer.outPoint);
+    return { start: start, end: end, duration: end - start };
+}
+
+function selectedLayerForAudioRender() {
+    var comp = isCompActive();
+    if (!comp) return { error: "No active composition" };
+    var selected = comp.selectedLayers;
+    if (!selected || selected.length === 0) return { error: "Select an audio, video, or precomposition layer" };
+    var layer = selected[0];
+    try {
+        if (!(layer instanceof AVLayer) || !layer.hasAudio) return { error: "Selected layer has no audio" };
+    } catch (error) {
+        return { error: "Selected layer has no audio" };
+    }
+    var bounds = vocalRenderBounds(comp, layer);
+    if (!(bounds.duration > 0)) return { error: "The selected layer is outside the composition duration" };
+    return { comp: comp, layer: layer, bounds: bounds };
+}
+
+function preferredVocalOutputTemplate(templates) {
+    var preferred = ["wave", "wav", "aiff", "audio only", "lossless"];
+    var chosen = null;
+    for (var wantedIndex = 0; wantedIndex < preferred.length && !chosen; wantedIndex++) {
+        for (var templateIndex = 0; templateIndex < templates.length; templateIndex++) {
+            var lowered = String(templates[templateIndex]).toLowerCase();
+            if (lowered.indexOf(preferred[wantedIndex]) !== -1) {
+                chosen = templates[templateIndex];
+                break;
+            }
+        }
+    }
+    return chosen || "";
+}
+
+function getVocalOutputTemplates() {
+    if (!app.project) return jsonResult({error: "Open a project to load Output Module presets."});
+    var queue = app.project.renderQueue;
+    if (vocalRenderQueueIsBusy(queue)) return jsonResult({error: "Wait for the active render before refreshing presets."});
+    var comp = null, item = null, undoOpened = false;
+    try {
+        var sourceItem = queue.numItems ? queue.item(1) : null;
+        if (!sourceItem) {
+            app.beginUndoGroup("Read FastTools audio presets");
+            undoOpened = true;
+            comp = app.project.items.addComp("__FastTools_Presets__", 320, 180, 1, 1, 30);
+            item = queue.items.add(comp);
+            sourceItem = item;
+        }
+        var raw = sourceItem.outputModule(1).templates;
+        var names = [];
+        for (var i = 0; i < raw.length; i++) {
+            var name = String(raw[i]);
+            if (name.indexOf("_HIDDEN") === 0) continue;
+            names.push(name);
+        }
+        return jsonResult({templates: names, recommended: preferredVocalOutputTemplate(names)});
+    } catch (error) {
+        return jsonResult({error: "Could not load Output Module presets: " + error.toString()});
+    } finally {
+        if (item) { try { item.remove(); } catch (itemError) {} }
+        if (comp) { try { comp.remove(); } catch (compError) {} }
+        if (undoOpened) app.endUndoGroup();
+    }
+}
+
+function trySetVocalOutputSetting(renderItem, key, values) {
+    for (var i = 0; i < values.length; i++) {
+        try {
+            renderItem.outputModule(1).setSetting(key, values[i]);
+            return true;
+        } catch (error) {}
+    }
+    return false;
+}
+
+function configureVocalOutputModule(renderItem, outputFile, templateName) {
+    var templates = renderItem.outputModule(1).templates;
+    var chosen = templateName || preferredVocalOutputTemplate(templates);
+    if (!chosen) throw new Error("Choose an Output Module preset with audio enabled.");
+    var found = false;
+    for (var i = 0; i < templates.length; i++) {
+        if (String(templates[i]) === chosen) { found = true; break; }
+    }
+    if (!found) throw new Error("Output Module preset \"" + chosen + "\" is unavailable. Refresh the preset list and choose another.");
+    renderItem.outputModule(1).applyTemplate(chosen);
+    if (!templateName) {
+        if (!trySetVocalOutputSetting(renderItem, "Output Audio", ["On"])) {
+            throw new Error("Cannot enable audio in preset \"" + chosen + "\". Choose an audio Output Module preset.");
+        }
+    }
+    trySetVocalOutputSetting(renderItem, "Video Output", [false, "false", "Off"]);
+    var settings = renderItem.outputModule(1).getSettings(GetSettingsFormat.STRING);
+    var audio = String(settings["Output Audio"] || "").toLowerCase();
+    if (audio !== "on" && audio !== "auto") {
+        throw new Error("Preset \"" + chosen + "\" has audio disabled. Enable Audio Output in its settings or choose WAV/AIFF.");
+    }
+    var format = String(settings.Format || "");
+    if (/sequence|photoshop|png|tiff|jpeg|openexr|cineon|dpx/i.test(format)) {
+        throw new Error("Preset \"" + chosen + "\" outputs images. Choose an audio or movie preset.");
+    }
+    var templateFile = renderItem.outputModule(1).file;
+    var extension = templateFile ? /\.[a-z0-9]+$/i.exec(templateFile.fsName) : null;
+    var target = outputFile;
+    if (extension) {
+        var outputPath = outputFile.fsName;
+        var lastSeparator = Math.max(outputPath.lastIndexOf("/"), outputPath.lastIndexOf("\\"));
+        var lastDot = outputPath.lastIndexOf(".");
+        var basePath = lastDot > lastSeparator ? outputPath.substring(0, lastDot) : outputPath;
+        target = new File(basePath + extension[0]);
+    }
+    renderItem.outputModule(1).postRenderAction = PostRenderAction.NONE;
+    renderItem.outputModule(1).file = target;
+    return {template: chosen, format: format};
+}
+
+function existingVocalRenderFile(value) {
+    try {
+        if (!value || !value.fsName) return null;
+        var freshFile = new File(value.fsName);
+        return freshFile.exists ? freshFile : null;
+    } catch (error) {}
+    return null;
+}
+
+function resolveVocalRenderFile(requestedFile, renderItem) {
+    var resolved = null;
+    try { resolved = existingVocalRenderFile(renderItem.outputModule(1).file); } catch (moduleError) {}
+    if (resolved) return resolved;
+
+    resolved = existingVocalRenderFile(requestedFile);
+    if (resolved) return resolved;
+
+    try {
+        var files = requestedFile.parent.getFiles();
+        var preferred = /\.(wav|wave|aif|aiff|mov|avi|mp4|m4a|aac|mp3)$/i;
+        var best = null;
+        var bestRank = -1;
+        var bestSize = -1;
+        for (var i = 0; i < files.length; i++) {
+            var candidate = existingVocalRenderFile(files[i]);
+            if (!candidate) continue;
+            var rank = preferred.test(String(candidate.name || candidate.fsName)) ? 1 : 0;
+            var size = 0;
+            try { size = candidate.length || 0; } catch (sizeError) {}
+            if (rank > bestRank || (rank === bestRank && size > bestSize)) {
+                best = candidate;
+                bestRank = rank;
+                bestSize = size;
+            }
+        }
+        return best;
+    } catch (scanError) {}
+    return null;
+}
+
+function vocalRenderQueueIsBusy(renderQueue) {
+    try {
+        if (renderQueue.rendering === true) return true;
+    } catch (renderingError) {}
+
+    for (var i = 1; i <= renderQueue.numItems; i++) {
+        try {
+            var status = renderQueue.item(i).status;
+            if (status === RQItemStatus.RENDERING || status === RQItemStatus.WILL_CONTINUE) return true;
+        } catch (statusError) {}
+    }
+    return false;
+}
+
+function disableOtherRenderQueueItems(renderQueue) {
+    var states = [];
+    try {
+        for (var i = 1; i <= renderQueue.numItems; i++) {
+            var item = renderQueue.item(i);
+            var wasQueued = false;
+            try { wasQueued = item.status === RQItemStatus.QUEUED; } catch (readError) {}
+            states.push({ item: item, wasQueued: wasQueued });
+            if (wasQueued) {
+                item.render = false;
+                if (item.status === RQItemStatus.QUEUED) throw new Error("Unable to pause an existing Render Queue item");
+            }
+        }
+    } catch (error) {
+        restoreRenderQueueItems(states);
+        throw error;
+    }
+    return states;
+}
+
+function restoreRenderQueueItems(states) {
+    for (var i = 0; i < states.length; i++) {
+        if (!states[i].wasQueued) continue;
+        try {
+            if (states[i].item.status === RQItemStatus.UNQUEUED) states[i].item.render = true;
+        } catch (error) {}
+    }
+}
+
+function isolateVocalRenderLayer(tempComp, layerIndex) {
+    var target = null;
+    for (var i = 1; i <= tempComp.numLayers; i++) {
+        var layer = tempComp.layer(i);
+        try { layer.locked = false; } catch (unlockError) {}
+        try { layer.solo = false; } catch (soloError) {}
+        if (i === layerIndex) {
+            target = layer;
+            try { layer.enabled = true; } catch (enableError) {}
+            try { layer.audioEnabled = true; } catch (audioError) {}
+            try { layer.guideLayer = false; } catch (guideError) {}
+        } else {
+            try { layer.audioEnabled = false; } catch (muteError) {}
+            try { layer.enabled = false; } catch (disableError) {}
+        }
+    }
+    if (target) {
+        try { target.solo = true; } catch (soloTargetError) {}
+    }
+    return target;
+}
+
+function vocalPlainAudioTiming(layer) {
+    try {
+        if (layer.timeRemapEnabled || Math.abs(Number(layer.stretch) - 100) > 0.0001) return false;
+        var effects = layer.property("ADBE Effect Parade");
+        for (var i = 1; effects && i <= effects.numProperties; i++) {
+            if (!effects.property(i).enabled) continue;
+            if (/aud/i.test(String(effects.property(i).matchName))) return false;
+        }
+        var audio = layer.property("ADBE Audio Group");
+        var levels = audio ? audio.property("ADBE Audio Levels") : null;
+        if (levels) {
+            if (levels.numKeys > 0 || (levels.expressionEnabled && levels.expression !== "")) return false;
+            var value = levels.value;
+            if (Math.abs(Number(value[0])) > 0.0001 || Math.abs(Number(value[1])) > 0.0001) return false;
+        }
+        return true;
+    } catch (error) {}
+    return false;
+}
+
+function vocalOnlyAudibleLayer(comp, start, end) {
+    var found = null;
+    var anySolo = false;
+    var i;
+    for (i = 1; i <= comp.numLayers; i++) {
+        try { if (comp.layer(i).solo) anySolo = true; } catch (soloError) {}
+    }
+    for (i = 1; i <= comp.numLayers; i++) {
+        var layer = comp.layer(i);
+        try {
+            if (!layer.hasAudio || !layer.audioEnabled) continue;
+            if (anySolo && !layer.solo) continue;
+            if (layer.outPoint <= start + 0.0005 || layer.inPoint >= end - 0.0005) continue;
+        } catch (audioError) { continue; }
+        if (found) return null;
+        found = layer;
+    }
+    return found;
+}
+
+function vocalDirectChain(layer, start, duration, depth) {
+    if (depth > 8 || !vocalPlainAudioTiming(layer)) return null;
+    var source = layer.source;
+    var local = start - layer.startTime;
+    if (source instanceof CompItem) {
+        if (local < -0.0005 || local + duration > source.duration + 0.0005) return null;
+        var inner = vocalOnlyAudibleLayer(source, local, local + duration);
+        if (!inner) return null;
+        if (inner.inPoint > local + 0.0005 || inner.outPoint < local + duration - 0.0005) return null;
+        return vocalDirectChain(inner, local, duration, depth + 1);
+    }
+    if (!(source instanceof FootageItem) || !source.file || !source.file.exists || !source.hasAudio) return null;
+    var main = source.mainSource;
+    try { if (main.isStill) return null; } catch (stillError) {}
+    try { if (main.loop && main.loop !== 1) return null; } catch (loopError) {}
+    try {
+        if (main.conformFrameRate && Math.abs(main.conformFrameRate - main.nativeFrameRate) > 0.001) return null;
+    } catch (conformError) {}
+    if (local < -0.0005 || local + duration > source.duration + 0.0005) return null;
+    return { path: source.file.fsName, sourceStart: Math.max(0, local), duration: duration, nested: depth > 0 };
+}
+
+function vocalDirectSource(comp, layer, bounds) {
+    try { return vocalDirectChain(layer, bounds.start, bounds.duration, 0); } catch (error) {}
+    return null;
+}
+
+function vocalPrecompRenderRange(layer, bounds) {
+    try {
+        if (!(layer.source instanceof CompItem) || !vocalPlainAudioTiming(layer)) return null;
+        var local = bounds.start - layer.startTime;
+        if (local < -0.0005 || local + bounds.duration > layer.source.duration + 0.0005) return null;
+        return { comp: layer.source, start: Math.max(0, local), duration: bounds.duration };
+    } catch (error) {}
+    return null;
+}
+
+function renderSelectedLayerAudio(outputPath, templateName) {
+    var selection = selectedLayerForAudioRender();
+    if (selection.error) return jsonResult({ error: selection.error });
+    if (!app.project || !app.project.renderQueue) return jsonResult({ error: "Render Queue is unavailable" });
+    var renderQueue = app.project.renderQueue;
+    if (vocalRenderQueueIsBusy(renderQueue)) {
+        return jsonResult({ error: "Render Queue is currently rendering. Wait for it to finish, then try again." });
+    }
+
+    var direct = vocalDirectSource(selection.comp, selection.layer, selection.bounds);
+    if (direct) {
+        return jsonResult({
+            success: true,
+            direct: true,
+            path: direct.path,
+            sourceStart: direct.sourceStart,
+            duration: direct.duration,
+            compId: selection.comp.id,
+            insertTime: selection.bounds.start,
+            layerToken: layerSourceToken(selection.layer),
+            layerName: selection.layer.name,
+            documentsPath: Folder.myDocuments.fsName
+        });
+    }
+
+    var outputFile = new File(String(outputPath || ""));
+    if (!outputFile.fsName) return jsonResult({ error: "Invalid temporary output path" });
+    try {
+        if (!outputFile.parent.exists && !outputFile.parent.create()) return jsonResult({ error: "Unable to create the temporary audio folder" });
+        if (outputFile.exists) outputFile.remove();
+    } catch (fileError) {
+        return jsonResult({ error: "Unable to prepare the temporary audio file: " + fileError.toString() });
+    }
+
+    var comp = selection.comp;
+    var sourceLayer = selection.layer;
+    var bounds = selection.bounds;
+    var sourceToken = layerSourceToken(sourceLayer);
+    var sourceName = sourceLayer.name;
+    var tempComp = null;
+    var renderItem = null;
+    var queueStates = [];
+    var dialogsSuppressed = false;
+    var undoOpened = false;
+    var result = null;
+    var stage = "Preparing render";
+    var outputInfo = null;
+
+    try {
+        app.beginUndoGroup("Vocal Remover Audio Render");
+        undoOpened = true;
+        queueStates = disableOtherRenderQueueItems(renderQueue);
+        var precompRange = vocalPrecompRenderRange(sourceLayer, bounds);
+        if (precompRange) {
+            renderItem = renderQueue.items.add(precompRange.comp);
+            renderItem.timeSpanStart = precompRange.start;
+            renderItem.timeSpanDuration = precompRange.duration;
+        } else {
+            tempComp = comp.duplicate();
+            tempComp.name = "__FastTools_Audio_Render__";
+            var tempLayer = isolateVocalRenderLayer(tempComp, sourceLayer.index);
+            if (!tempLayer) throw new Error("Unable to copy the selected layer for rendering");
+            renderItem = renderQueue.items.add(tempComp);
+            renderItem.timeSpanStart = bounds.start;
+            renderItem.timeSpanDuration = bounds.duration;
+        }
+        stage = "Output Module";
+        outputInfo = configureVocalOutputModule(renderItem, outputFile, String(templateName || ""));
+        renderItem.render = true;
+
+        app.endUndoGroup();
+        undoOpened = false;
+        stage = "Rendering audio";
+
+        try {
+            app.beginSuppressDialogs();
+            dialogsSuppressed = true;
+        } catch (dialogError) {}
+        renderQueue.render();
+        if (renderItem.status !== RQItemStatus.DONE) throw new Error("After Effects did not complete the temporary audio render");
+        var renderedFile = resolveVocalRenderFile(outputFile, renderItem);
+        for (var resolveAttempt = 0; !renderedFile && resolveAttempt < 10; resolveAttempt++) {
+            try { $.sleep(100); } catch (sleepError) {}
+            renderedFile = resolveVocalRenderFile(outputFile, renderItem);
+        }
+        if (!renderedFile) throw new Error("After Effects completed the render, but its output file could not be found");
+
+        result = {
+            success: true,
+            path: renderedFile.fsName,
+            template: outputInfo.template,
+            format: outputInfo.format,
+            compId: comp.id,
+            insertTime: bounds.start,
+            duration: bounds.duration,
+            layerToken: sourceToken,
+            layerName: sourceName,
+            documentsPath: Folder.myDocuments.fsName
+        };
+    } catch (error) {
+        result = { error: stage + ": " + error.toString() };
+    } finally {
+        if (dialogsSuppressed) {
+            try { app.endSuppressDialogs(false); } catch (dialogEndError) {}
+        }
+        if (undoOpened) {
+            app.endUndoGroup();
+            undoOpened = false;
+        }
+        app.beginUndoGroup("Clean up FastTools audio render");
+        try {
+            if (renderItem) {
+                try { renderItem.remove(); } catch (removeQueueError) {}
+            }
+            restoreRenderQueueItems(queueStates);
+            if (tempComp) {
+                try { tempComp.remove(); } catch (removeCompError) {}
+            }
+        } finally {
+            app.endUndoGroup();
+        }
+    }
+    return jsonResult(result);
+}
+
+var VOCAL_PROJECT_FOLDER = "FastTools Audio";
+
+function vocalProjectFolder() {
+    var root = app.project.rootFolder;
+    for (var i = 1; i <= root.numItems; i++) {
+        var item = root.item(i);
+        if (item instanceof FolderItem && item.name === VOCAL_PROJECT_FOLDER) return item;
+    }
+    return app.project.items.addFolder(VOCAL_PROJECT_FOLDER);
+}
+
+function importSeparatedAudioFiles(pathsJson, compId, insertTime, sourceLayerToken, sourceName) {
+    var comp = findCompById(compId);
+    if (!comp) return jsonResult({ error: "The original composition is no longer available" });
+    var entries = parseJSONSafe(pathsJson, []);
+    if (!entries || entries.length === 0) return jsonResult({ error: "No separated audio files were provided" });
+    var start = parseFloat(insertTime);
+    if (isNaN(start)) start = 0;
+
+    try {
+        var created = runUndoGroup("Import Separated Audio", function () {
+            var sourceLayer = findLayerByToken(comp, sourceLayerToken);
+            var folder = null;
+            var layers = [];
+            for (var i = 0; i < entries.length; i++) {
+                var entry = entries[i] || {};
+                var file = new File(String(entry.path || ""));
+                if (!file.exists) throw new Error("Separated audio file was not found: " + file.fsName);
+                var options = new ImportOptions(file);
+                var footage = app.project.importFile(options);
+                try {
+                    if (!folder) folder = vocalProjectFolder();
+                    footage.parentFolder = folder;
+                } catch (folderError) {}
+                var layer = comp.layers.add(footage);
+                var label = entry.label === "Vocals" ? "Vocals" : "Instrumental";
+                layer.name = String(sourceName || "Audio") + " - " + label;
+                layer.startTime = start;
+                layer.inPoint = start;
+                layer.outPoint = Math.min(comp.duration, start + footage.duration);
+                if (sourceLayer) {
+                    try { layer.moveBefore(sourceLayer); } catch (moveError) {}
+                }
+                layers.push(layer);
+            }
+            selectOnlyCreated(comp, layers);
+            return layers;
+        });
+        return jsonResult({ success: true, count: created.length, paths: entries });
+    } catch (error) {
+        return jsonResult({ error: error.toString() });
+    }
+}

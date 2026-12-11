@@ -44,6 +44,19 @@ function restoreKeyframe(prop, index, data) {
     try { prop.setSelectedAtKey(index, true); } catch (selectionError) {}
 }
 
+function remapWouldOverwrite(prop, selectedKeys, startFrame, step, frameDuration) {
+    var selected = {};
+    for (var i = 0; i < selectedKeys.length; i++) selected[selectedKeys[i]] = true;
+    for (var keyIndex = 1; keyIndex <= prop.numKeys; keyIndex++) {
+        if (selected[keyIndex]) continue;
+        var frame = prop.keyTime(keyIndex) / frameDuration;
+        for (var n = 1; n < selectedKeys.length; n++) {
+            if (Math.abs(frame - (startFrame + n * step)) < 0.5) return true;
+        }
+    }
+    return false;
+}
+
 function remapKeys(step) {
     var comp = isCompActive();
     if (!comp) return alert("Select an active composition.");
@@ -52,6 +65,7 @@ function remapKeys(step) {
     var properties = comp.selectedProperties;
     if (!properties || properties.length === 0) return alert("Select properties with keys!");
     var processed = 0;
+    var collisions = 0;
     var locked = {};
 
     try {
@@ -73,6 +87,10 @@ function remapKeys(step) {
                     var frameDuration = comp.frameDuration;
                     var firstTime = prop.keyTime(selectedKeys[0]);
                     var startFrame = Math.round(firstTime / frameDuration);
+                    if (remapWouldOverwrite(prop, selectedKeys, startFrame, step, frameDuration)) {
+                        collisions++;
+                        continue;
+                    }
                     var keyframes = [];
                     for (var keyIndex = 0; keyIndex < selectedKeys.length; keyIndex++) {
                         keyframes.push(captureKeyframe(prop, selectedKeys[keyIndex]));
@@ -103,7 +121,11 @@ function remapKeys(step) {
 
     var lockedCount = countMapEntries(locked);
     alertLockedLayers(lockedCount);
-    if (processed === 0 && lockedCount === 0) alert("Select at least two keyframes on a property.");
+    if (collisions > 0) {
+        alert(collisions + (collisions === 1 ? " property was" : " properties were") +
+            " skipped: the new spacing would overwrite keyframes that are not selected. Select them too or use a smaller step.");
+    }
+    if (processed === 0 && lockedCount === 0 && collisions === 0) alert("Select at least two keyframes on a property.");
 }
 
 function getMarkerSources() {

@@ -137,7 +137,6 @@ function createNull(parentFlag, optionsJSON) {
                         rootPosition = rootLayer.threeDLayer ? [comp.width / 2, comp.height / 2, 0] : [comp.width / 2, comp.height / 2];
                     }
 
-                    var oldParent = rootLayer.parent;
                     var nullLayer = comp.layers.addNull(comp.duration);
                     nullLayer.name = "Null";
                     try { nullLayer.threeDLayer = rootLayer.threeDLayer; } catch (dimensionError) {}
@@ -154,16 +153,11 @@ function createNull(parentFlag, optionsJSON) {
                         } else {
                             try {
                                 rootLayer.parent = nullLayer;
-                                if (oldParent === null) {
-                                    var localPosition = rootLayer.threeDLayer ? [
-                                        rootPosition[0] - center[0], rootPosition[1] - center[1],
-                                        (rootPosition[2] || 0) - (center[2] || 0)
-                                    ] : [rootPosition[0] - center[0], rootPosition[1] - center[1]];
-                                    transformProperty(rootLayer, "ADBE Position", "Position").setValue(localPosition);
-                                } else {
-                                    rootLayer.parent = oldParent;
-                                    rootLayer.setParentWithJump(nullLayer);
-                                }
+                                var localPosition = rootLayer.threeDLayer ? [
+                                    rootPosition[0] - center[0], rootPosition[1] - center[1],
+                                    (rootPosition[2] || 0) - (center[2] || 0)
+                                ] : [rootPosition[0] - center[0], rootPosition[1] - center[1]];
+                                transformProperty(rootLayer, "ADBE Position", "Position").setValue(localPosition);
                             } catch (parentError) {
                                 $.writeln("createNull parenting error on '" + rootLayer.name + "': " + parentError.toString());
                             }
@@ -279,7 +273,6 @@ function createAdjustment() {
     selectOnlyCreated(comp, created);
     app.endUndoGroup();
 }
-
 
 function cameraZoomProperty(camera) {
     try {

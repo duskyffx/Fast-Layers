@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ExtensionManifest Version="6.0" 
     ExtensionBundleId="com.daryn.fasttools" 
-    ExtensionBundleVersion="1.2.1" 
+    ExtensionBundleVersion="1.2.1"
     ExtensionBundleName="FastTools">
 
     <ExtensionList>
@@ -10,13 +10,13 @@
 
     <ExecutionEnvironment>
         <HostList>
-            <Host Name="AEFT" Version="[0.0,99.9]"/>
+            <Host Name="AEFT" Version="[16.0,99.9]"/>
         </HostList>
         <LocaleList>
             <Locale Code="All"/>
         </LocaleList>
         <RequiredRuntimeList>
-            <RequiredRuntime Name="CSXS" Version="6.0"/>
+            <RequiredRuntime Name="CSXS" Version="9.0"/>
         </RequiredRuntimeList>
     </ExecutionEnvironment>
 
